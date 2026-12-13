@@ -18,7 +18,7 @@
 ![RetroScrap](docs/screenshots/en/main.png)
 
 <p align="center">
-  <a href="https://github.com/badcats72/RetroScrap/releases"><b>⬇️ Download RetroScrap.exe</b></a><br>
+  <a href="https://github.com/badcats72/RetroScrap/releases/latest"><b>⬇️ Download RetroScrap.exe</b></a><br>
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
@@ -55,7 +55,7 @@ No account is needed to get started, and nothing is installed on your console.
 
 ## 🚀 Quick start
 
-1. **[Download `RetroScrap.exe`](https://github.com/badcats72/RetroScrap/releases) and double-click it.** The first time, Windows may warn you ([see why](#starting-retroscrap)), and the **⚙ Settings** window opens by itself.
+1. **[Download `RetroScrap.exe`](https://github.com/badcats72/RetroScrap/releases/latest) and double-click it.** The first time, Windows may warn you ([see why](#starting-retroscrap)), and the **⚙ Settings** window opens by itself.
 2. **Add your console:** give it a name, choose its system (Knulli, ROCKNIX…), then fill in its IP address and password. See [how to connect over Wi-Fi](#connect-my-console-over-wi-fi) if you're not sure.
 3. **Pick a system** on the left, for example *Game Boy Advance*, then **pick a game**.
 4. **Click a box** (*Image*, *Logo* or *Video*) and **click the suggestion you like**.
