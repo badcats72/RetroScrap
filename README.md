@@ -339,15 +339,16 @@ This produces a self-contained `publish/RetroScrap.exe` (version set in `src/Ret
 
 To work on the interface in a browser: `RetroScrap.exe --serve --port 5601 --token test`, then open `http://127.0.0.1:5601/?t=test`. Set `RETROSCRAP_DATA` to a folder to use separate settings. The screenshots on this page are made with the scripts in `docs/tools/`.
 
-### Credits
-
-- System icons: theme [es-theme-xmb-fcamod](https://github.com/jovemlcxx/es-theme-xmb-fcamod) by jovemlcxx, licensed CC BY-NC-SA 4.0 (resized copies in `src/ui/systems/`, same licence).
-- [SSH.NET](https://github.com/sshnet/SSH.NET) (MIT). [FFmpeg](https://ffmpeg.org/) (LGPL/GPL) is not distributed with RetroScrap: users download the build by [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) themselves, from the app or by hand.
-- Sources: [SteamGridDB](https://www.steamgriddb.com/), Steam, [Libretro thumbnails](https://thumbnails.libretro.com/), Wikipedia and Wikidata, [Archive.org](https://archive.org/).
-- Game artwork and descriptions belong to their owners and are fetched on demand for personal use.
-
-### Licence
-
-Not chosen yet; it will be set before the first public release.
-
 </details>
+
+---
+
+## ⚖️ Legal
+
+RetroScrap is a personal project, not affiliated with or endorsed by SteamGridDB, Valve (Steam), Libretro, the Wikimedia Foundation, the Internet Archive, or the teams behind Knulli, Batocera, ROCKNIX, AmberELEC, ArkOS, RogueOS or PortMaster. All trademarks belong to their owners.
+
+Game artwork, videos and descriptions belong to their owners. RetroScrap only fetches them on demand, for your personal use on your own consoles.
+
+Use at your own risk: RetroScrap changes files on your console. It keeps a backup of each game list (`gamelist.xml.retroscrap.bak`) the first time it changes it, and asks before deleting anything.
+
+The code of this repository is under the MIT licence ([LICENSE](LICENSE)). The system icons come from [es-theme-xmb-fcamod](https://github.com/jovemlcxx/es-theme-xmb-fcamod) by jovemlcxx and keep their own licence (CC BY-NC-SA 4.0, non-commercial). Other components and their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). FFmpeg is not distributed with RetroScrap.
