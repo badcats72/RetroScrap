@@ -1,0 +1,21 @@
+# SDK .NET portable et paquets NuGet (téléchargés, très lourds)
+.tools/
+src/.tools/
+
+# Compilation
+src/bin/
+src/obj/
+publish/
+
+# Divers
+*.rstmp
+*.user
+.vs/
+Thumbs.db
+desktop.ini
+
+# Profils Edge temporaires des captures d'écran
+docs/tools/edge-profile-*/
+
+# Notes de travail locales (IP, consoles, historique) : jamais publiées
+CONTEXTE.md

@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetroScrap</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/logo.png" alt="RetroScrap"></div>
+    <div class="console-picker">
+      <select id="profile" aria-label="Console"></select>
+      <span id="status" class="status"></span>
+    </div>
+    <button id="refresh" class="ghost" title="Relire la liste des systèmes et des jeux">↻ Actualiser</button>
+    <div class="spacer"></div>
+    <button id="openFiles" class="ghost" title="Parcourir, ajouter, renommer ou supprimer les fichiers de la console">📁 Fichiers</button>
+    <button id="reload" class="ghost" title="Demande à la console de relire ses listes de jeux">⟳ Recharger la console</button>
+    <button id="openSettings" class="ghost">⚙ Paramètres</button>
+  </header>
+
+  <main class="layout">
+    <nav class="col systems" aria-label="Systèmes">
+      <h2 class="col-title">Systèmes</h2>
+      <div id="systems" class="scroll"></div>
+    </nav>
+
+    <section class="col games" aria-label="Jeux">
+      <div class="games-head">
+        <input id="filter" type="search" placeholder="Filtrer les jeux…">
+        <div class="filters">
+          <label class="check"><input id="missing" type="checkbox"> Images manquantes</label>
+          <label class="check"><input id="showHidden" type="checkbox"> Jeux masqués</label>
+        </div>
+        <button id="hideScripts" class="ghost small" hidden></button>
+      </div>
+      <div id="games" class="scroll"></div>
+      <div class="drop-tip">⇪ Glisse ici des ROMs, ou un port (.sh + dossier), pour les copier sur la console</div>
+      <div class="drop-overlay"><span id="dropHint"></span></div>
+    </section>
+
+    <section class="col detail" aria-label="Jeu sélectionné">
+      <div id="empty" class="empty">
+        <img class="empty-logo" src="/icon.png" alt="">
+        <p>Choisis un jeu dans la liste pour modifier ses images, sa vidéo et sa description.</p>
+      </div>
+
+      <div id="game" class="game" hidden>
+        <div class="game-head">
+          <div class="game-title">
+            <h1 id="title"></h1>
+            <div id="file" class="muted"></div>
+          </div>
+          <div class="row">
+            <button id="toggleHidden" class="ghost"></button>
+            <button id="rename" class="ghost" hidden>✎ Renommer…</button>
+            <button id="gameFiles" class="ghost" hidden title="Ouvrir le dossier de ce jeu dans l’explorateur">📁 Fichiers du jeu</button>
+            <button id="delete" class="ghost danger" hidden>🗑 Supprimer…</button>
+          </div>
+        </div>
+
+        <section class="block">
+          <h2 class="block-title">Médias <span class="muted">— clique sur une case, puis choisis une proposition plus bas</span></h2>
+          <div id="slots" class="slots"></div>
+        </section>
+
+        <details id="infoBox" class="info block" aria-label="Description et date">
+          <summary id="infoBoxSummary">Description et date</summary>
+          <label>Description <span id="descCount" class="muted"></span>
+            <textarea id="desc" rows="4" placeholder="Écris une courte description, ou choisis une proposition ci-dessous."></textarea>
+          </label>
+          <div class="info-row">
+            <label>Date de sortie <input id="date" type="date"></label>
+            <button id="clearDate" class="ghost" type="button">Effacer la date</button>
+          </div>
+          <details id="infoDetails">
+            <summary id="infoSummary">Propositions de description</summary>
+            <div id="infoSuggestions" class="suggestions"></div>
+          </details>
+        </details>
+
+        <section class="block search-block">
+          <h2 class="block-title">Rechercher</h2>
+          <form id="searchForm" class="search">
+            <input id="query" type="search" placeholder="Nom du jeu (ou un autre nom, une autre langue…)" autocomplete="off">
+            <button class="primary">Rechercher</button>
+          </form>
+          <div class="search-options">
+            <span class="muted">Sources :</span>
+            <label class="check"><input type="checkbox" data-source="sgdb" checked> SteamGridDB</label>
+            <label class="check"><input type="checkbox" data-source="steam" checked> Steam</label>
+            <label class="check"><input type="checkbox" data-source="libretro" checked> Libretro</label>
+            <select id="lrSystem" title="Système utilisé pour Libretro"></select>
+          </div>
+          <details class="custom-box">
+            <summary>Ajouter ma propre image ou vidéo</summary>
+            <div class="custom">
+              <button id="google" class="ghost" type="button">Chercher sur Google Images</button>
+              <input id="customUrl" type="url" placeholder="Coller l'adresse d'une image…">
+              <button id="addUrl" class="ghost" type="button">Ajouter</button>
+              <label class="ghost button">Image du PC…<input id="customFile" type="file" accept="image/png,image/jpeg" hidden></label>
+              <label class="ghost button">Vidéo du PC…<input id="customVideo" type="file" accept="video/*" hidden></label>
+              <span class="muted">ou Ctrl+V pour coller une image copiée</span>
+            </div>
+          </details>
+        </section>
+
+        <div id="videoPanel" class="video-panel" hidden>
+          <div class="video-title"><b id="videoSourceName"></b> <span id="videoSourceInfo" class="muted"></span></div>
+          <video id="videoPreview" controls preload="metadata" hidden></video>
+          <div id="videoNoPreview" class="muted" hidden>Pas d'aperçu direct pour cette vidéo : prépare un extrait pour la voir dans la case Vidéo.</div>
+          <div id="ffmpegVideoBox" class="ffmpeg-box" hidden></div>
+          <div class="info-row">
+            <label><span>Début de l'extrait <span class="muted">(extrait de 30 s)</span></span><input id="videoStart" type="text" value="0" placeholder="0 ou 1:30"></label>
+            <button id="useCurrentTime" class="ghost" type="button" hidden>⏱ Début = position de l'aperçu</button>
+            <label class="check"><input id="videoCrop" type="checkbox" checked> Retirer les bandes noires</label>
+            <div class="spacer"></div>
+            <button id="prepareVideo" class="primary" type="button">Préparer la vidéo</button>
+          </div>
+          <div id="videoStatus" class="muted"></div>
+        </div>
+
+        <section class="block results">
+          <div id="notices"></div>
+          <div id="matches" class="matches"></div>
+          <div id="kinds" class="kinds"></div>
+          <div id="candidates" class="grid"></div>
+        </section>
+      </div>
+
+      <div id="saveBar" class="savebar" hidden>
+        <span class="savebar-dot" aria-hidden="true"></span>
+        <span id="saveInfo"></span>
+        <div class="spacer"></div>
+        <button id="cancel" class="ghost">Annuler</button>
+        <button id="save" class="primary">Enregistrer sur la console</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <div id="uploadBox" class="upload" role="status" hidden>
+    <div class="upload-row"><span id="uploadText"></span><button id="uploadCancel" class="ghost small" type="button">Annuler</button></div>
+    <div class="upload-track"><div id="uploadBar"></div></div>
+    <div id="uploadInfo" class="muted"></div>
+  </div>
+
+  <dialog id="renameDialog">
+    <form method="dialog" id="renameForm">
+      <h2>Renommer le jeu</h2>
+      <p id="renameHelp" class="muted"></p>
+      <input id="renameInput" required autocomplete="off">
+      <div class="actions">
+        <button value="cancel" class="ghost" formnovalidate>Annuler</button>
+        <button value="ok" class="primary">Renommer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleteDialog">
+    <form method="dialog" id="deleteForm">
+      <h2>Supprimer le jeu</h2>
+      <p class="muted"><b>Suppression définitive</b> sur la console : elle ne peut pas être annulée.</p>
+      <div id="deleteList" class="delete-list"></div>
+      <label class="check" id="deleteFoldersRow"><input id="deleteFolders" type="checkbox" checked> <span id="deleteFoldersText"></span></label>
+      <label class="check" id="deleteSavesRow"><input id="deleteSaves" type="checkbox"> <span id="deleteSavesText"></span></label>
+      <div class="actions">
+        <button value="cancel" class="ghost" formnovalidate>Annuler</button>
+        <button value="ok" class="primary danger-fill">Supprimer définitivement</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="files" class="files">
+    <div class="files-head">
+      <h2>Fichiers de la console <span id="filesConsole" class="muted"></span></h2>
+      <button id="filesClose" class="ghost" type="button">Fermer</button>
+    </div>
+    <div class="files-bar">
+      <button id="filesUp" class="ghost small" type="button" title="Dossier parent (Retour arrière)">↑</button>
+      <div id="filesCrumbs" class="crumbs"></div>
+      <button id="filesRefresh" class="ghost small" type="button" title="Relire ce dossier">↻</button>
+    </div>
+    <div class="files-actions">
+      <button id="filesMkdir" class="ghost small" type="button">＋ Nouveau dossier</button>
+      <label class="ghost button small">Ajouter des fichiers…<input id="filesAdd" type="file" multiple hidden></label>
+      <label class="ghost button small">Ajouter un dossier…<input id="filesAddDir" type="file" webkitdirectory hidden></label>
+      <span class="spacer"></span>
+      <button id="filesOpen" class="ghost small" type="button" disabled title="Afficher (Entrée)">Ouvrir</button>
+      <button id="filesDownload" class="ghost small" type="button" disabled title="Copier sur le PC">Télécharger</button>
+      <button id="filesRename" class="ghost small" type="button" disabled title="Renommer (F2)">Renommer</button>
+      <button id="filesDelete" class="ghost small danger" type="button" disabled title="Supprimer (Suppr)">Supprimer</button>
+    </div>
+    <div id="filesList" class="files-list" tabindex="0"></div>
+    <div id="filesUploadSlot"></div>
+    <div class="files-foot muted"><span id="filesInfo"></span> · Glisse des fichiers ou des dossiers ici pour les copier dans ce dossier.</div>
+    <div class="drop-overlay"><span>Déposer dans ce dossier</span></div>
+  </dialog>
+
+  <dialog id="viewer" class="viewer">
+    <form method="dialog">
+      <h2 id="viewerTitle"></h2>
+      <div id="viewerBody" class="viewer-body"></div>
+      <div class="actions">
+        <span id="viewerInfo" class="muted"></span>
+        <button value="cancel" class="ghost" formnovalidate>Fermer</button>
+        <button id="viewerSave" value="save" class="primary" hidden disabled>Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings" class="settings">
+    <form method="dialog" id="settingsForm">
+      <div class="dlg-head">
+        <h2>Paramètres</h2>
+        <label class="lang-pick" title="Langue">🌐 <select id="langSelect" aria-label="Langue"></select></label>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab on" data-tab="consoles">Consoles</button>
+          <button type="button" class="tab" data-tab="sources">Sources d'images</button>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="consoles">
+        <div class="console-layout">
+          <aside class="plist-box">
+            <div id="pList" class="plist"></div>
+            <button type="button" id="pNew" class="ghost add">＋ Ajouter une console</button>
+          </aside>
+
+          <section class="console-form">
+            <label class="big">Nom de la console<input id="pName" placeholder="Ex. : RG35XX Plus"></label>
+            <p class="muted hint">Choisis le système de la console (ou indique son IP et clique sur « Détecter ») : les dossiers, l'utilisateur et la commande de rechargement se remplissent tout seuls.</p>
+            <div class="form-grid">
+              <label>Système
+                <div class="row nowrap"><select id="pOs"></select><button type="button" id="pDetect" class="ghost" title="Se connecter à la console pour reconnaître son système">🔍 Détecter</button></div>
+              </label>
+              <label>Connexion
+                <select id="pMode">
+                  <option value="ssh">Wi-Fi (SSH)</option>
+                  <option value="local">Carte SD branchée au PC</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="sshFields" class="stack">
+              <div class="form-grid">
+                <label>Adresse IP<input id="pHost" placeholder="192.168.1.xx"></label>
+                <label>Utilisateur<input id="pUser" autocomplete="off"></label>
+                <label>Mot de passe<input id="pPassword" type="password" autocomplete="off"></label>
+                <label><span>Clé SSH <span class="muted">(facultatif)</span></span><input id="pKey" placeholder="C:\Users\…\.ssh\id_ed25519" autocomplete="off"></label>
+              </div>
+              <details class="advanced">
+                <summary>Options avancées</summary>
+                <div class="form-grid">
+                  <label>Port SSH<input id="pPort" type="number" min="1" max="65535"></label>
+                  <label>Dossier des ROMs sur la console<input id="pRoot"></label>
+                  <label class="full">Commande de rechargement<input id="pReload"></label>
+                </div>
+              </details>
+            </div>
+
+            <div id="localFields">
+              <label>Dossier des ROMs sur la carte SD
+                <input id="pLocal" list="drives" placeholder="E:\roms">
+                <datalist id="drives"></datalist>
+              </label>
+            </div>
+
+            <div class="row form-actions">
+              <button type="button" id="pTest" class="ghost">Tester la connexion</button>
+              <div class="spacer"></div>
+              <button type="button" id="pDelete" class="ghost danger">Supprimer cette console</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="sources" hidden>
+        <div class="stack">
+          <label class="big">Clé API SteamGridDB
+            <input id="sgdbKey" type="password" autocomplete="off">
+          </label>
+          <div class="row"><button type="button" id="testSgdb" class="ghost">Tester la clé</button></div>
+          <p class="muted">Steam, Libretro, Wikipédia et Archive.org fonctionnent sans compte.</p>
+          <div class="cache-box">
+            <div>
+              <b>Cache</b>
+              <div id="cacheInfo" class="muted">…</div>
+            </div>
+            <button type="button" id="clearCache" class="ghost danger">Vider le cache</button>
+          </div>
+          <div class="ffmpeg-settings">
+            <b>Vidéos (FFmpeg)</b>
+            <div id="ffmpegSettingsBox" class="ffmpeg-box"></div>
+          </div>
+          <p class="muted credits">Icônes de systèmes : thème <b>es-theme-xmb-fcamod</b> de jovemlcxx (CC BY-NC-SA 4.0), réduites pour RetroScrap.</p>
+
+          <details class="advanced">
+            <summary>Options avancées</summary>
+            <label>Largeur maximale des images envoyées (px, 0 = pas de limite)
+              <input id="maxWidth" type="number" min="0" max="4096" step="10">
+            </label>
+          </details>
+          <div class="about row">
+            <span class="muted">RetroScrap <span id="appVersion"></span></span>
+            <div class="spacer"></div>
+            <button type="button" id="openLog" class="ghost small" title="Ouvre le dossier du journal des erreurs, à joindre si tu signales un problème">Journal des erreurs</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button value="close" class="ghost" formnovalidate>Annuler</button>
+        <button type="button" id="saveSettings" class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
