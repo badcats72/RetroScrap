@@ -15,6 +15,7 @@
     </div>
     <button id="refresh" class="ghost" title="Relire la liste des systèmes et des jeux">↻ Actualiser</button>
     <div class="spacer"></div>
+    <button id="autoPill" class="auto-pill" hidden title="Voir l'avancement du scrap automatique"></button>
     <button id="openFiles" class="ghost" title="Parcourir, ajouter, renommer ou supprimer les fichiers de la console">📁 Fichiers</button>
     <button id="reload" class="ghost" title="Demande à la console de relire ses listes de jeux">⟳ Recharger la console</button>
     <button id="openSettings" class="ghost">⚙ Paramètres</button>
@@ -33,6 +34,9 @@
           <label class="check"><input id="missing" type="checkbox"> Images manquantes</label>
           <label class="check"><input id="showHidden" type="checkbox"> Jeux masqués</label>
         </div>
+        <button id="openAuto" class="auto-cta" title="Récupère tout seul les images, logos, vidéos et descriptions qui manquent">
+          <b>✨ Scrap auto</b><span id="autoCount"></span>
+        </button>
         <button id="hideScripts" class="ghost small" hidden></button>
       </div>
       <div id="games" class="scroll"></div>
@@ -74,7 +78,7 @@
             <label>Date de sortie <input id="date" type="date"></label>
             <button id="clearDate" class="ghost" type="button">Effacer la date</button>
           </div>
-          <details id="infoDetails">
+          <details id="infoDetails" open>
             <summary id="infoSummary">Propositions de description</summary>
             <div id="infoSuggestions" class="suggestions"></div>
           </details>
@@ -86,13 +90,7 @@
             <input id="query" type="search" placeholder="Nom du jeu (ou un autre nom, une autre langue…)" autocomplete="off">
             <button class="primary">Rechercher</button>
           </form>
-          <div class="search-options">
-            <span class="muted">Sources :</span>
-            <label class="check"><input type="checkbox" data-source="sgdb" checked> SteamGridDB</label>
-            <label class="check"><input type="checkbox" data-source="steam" checked> Steam</label>
-            <label class="check"><input type="checkbox" data-source="libretro" checked> Libretro</label>
-            <select id="lrSystem" title="Système utilisé pour Libretro"></select>
-          </div>
+          <div class="search-more">
           <details class="custom-box">
             <summary>Ajouter ma propre image ou vidéo</summary>
             <div class="custom">
@@ -104,6 +102,17 @@
               <span class="muted">ou Ctrl+V pour coller une image copiée</span>
             </div>
           </details>
+          <details class="custom-box">
+            <summary>Options de recherche</summary>
+            <div class="search-options">
+              <span class="muted">Sources :</span>
+              <label class="check"><input type="checkbox" data-source="sgdb" checked> SteamGridDB</label>
+              <label class="check"><input type="checkbox" data-source="steam" checked> Steam</label>
+              <label class="check"><input type="checkbox" data-source="libretro" checked> Libretro</label>
+              <select id="lrSystem" title="Système utilisé pour Libretro"></select>
+            </div>
+          </details>
+          </div>
         </section>
 
         <div id="videoPanel" class="video-panel" hidden>
@@ -124,8 +133,12 @@
         <section class="block results">
           <div id="notices"></div>
           <div id="matches" class="matches"></div>
-          <div id="kinds" class="kinds"></div>
+          <div class="kinds-row">
+            <div id="kinds" class="kinds"></div>
+            <label id="styleRow" class="style-pick">Afficher en premier <select id="imageStyle"></select></label>
+          </div>
           <div id="candidates" class="grid"></div>
+          <button id="moreCandidates" class="ghost more" type="button" hidden></button>
         </section>
       </div>
 
@@ -134,6 +147,7 @@
         <span id="saveInfo"></span>
         <div class="spacer"></div>
         <button id="cancel" class="ghost">Annuler</button>
+        <button id="saveNext" class="ghost" title="Enregistre, puis ouvre le prochain jeu à qui il manque une image ou un logo">Enregistrer et suivant ▸</button>
         <button id="save" class="primary">Enregistrer sur la console</button>
       </div>
     </section>
@@ -146,6 +160,60 @@
     <div class="upload-track"><div id="uploadBar"></div></div>
     <div id="uploadInfo" class="muted"></div>
   </div>
+
+  <dialog id="autoDialog" class="auto">
+    <div class="auto-head">
+      <h2>✨ Scrap auto</h2>
+      <button id="autoClose" class="ghost" type="button">Fermer</button>
+    </div>
+
+    <div id="autoForm" class="auto-body">
+      <p class="muted">Complète tout seul les jeux incomplets. Ce qui existe déjà n'est jamais remplacé.</p>
+
+      <section>
+        <h3>Que faut-il récupérer ?</h3>
+        <div id="autoMedia" class="auto-media"></div>
+      </section>
+
+      <section id="autoStyleBox">
+        <h3>Quel type d'image préfères-tu ?</h3>
+        <div id="autoStyles" class="auto-styles"></div>
+        <label class="check"><input id="autoFallback" type="checkbox" checked> S'il est introuvable, prendre un autre type d'image</label>
+      </section>
+
+      <section>
+        <h3>Pour quels systèmes ?</h3>
+        <div id="autoSystems" class="auto-systems"></div>
+        <div class="row"><button id="autoAll" class="ghost small" type="button">Tout sélectionner</button><button id="autoOnly" class="ghost small" type="button">Seulement celui affiché</button></div>
+      </section>
+
+      <div id="autoKeyHint" class="auto-hint" hidden>
+        <span>💡 Avec une clé SteamGridDB (gratuite), RetroScrap trouve beaucoup plus de logos.</span>
+        <button id="autoAddKey" class="ghost small" type="button">Ajouter la clé</button>
+      </div>
+      <div id="ffmpegAutoBox" class="ffmpeg-box" hidden></div>
+    </div>
+
+    <div id="autoRun" class="auto-body" hidden>
+      <div class="auto-progress">
+        <div class="upload-row"><b id="autoTitle"></b><span id="autoEta" class="muted"></span></div>
+        <div class="upload-track"><div id="autoBar"></div></div>
+        <div id="autoNow" class="muted"></div>
+      </div>
+      <div id="autoNotices"></div>
+      <div class="kinds" id="autoTabs"></div>
+      <div id="autoList" class="auto-list"></div>
+    </div>
+
+    <div class="actions">
+      <span id="autoSummary" class="muted"></span>
+      <button id="autoReload" class="ghost" type="button" hidden>⟳ Recharger la console</button>
+      <button id="autoAgain" class="ghost" type="button" hidden>Nouveau scrap</button>
+      <button id="autoStop" class="ghost danger" type="button" hidden>Arrêter</button>
+      <button id="autoBack" class="primary" type="button" hidden>Continuer en arrière-plan</button>
+      <button id="autoStart" class="primary" type="button">Lancer</button>
+    </div>
+  </dialog>
 
   <dialog id="renameDialog">
     <form method="dialog" id="renameForm">
@@ -320,5 +388,6 @@
 
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
+  <script src="/auto.js"></script>
 </body>
 </html>

@@ -4,7 +4,9 @@ Add-Type -AssemblyName System.Drawing
 
 $crops = @(
     @{ From = 'main.png';     To = 'crop-media.png';    X = 880;  Y = 225;  W = 1130; H = 370 },
-    @{ From = 'main.png';     To = 'crop-icons.png';    X = 370;  Y = 225;  W = 475;  H = 505 },
+    @{ From = 'main.png';     To = 'crop-icons.png';    X = 370;  Y = 298;  W = 475;  H = 510 },
+    @{ From = 'auto.png';     To = 'crop-auto.png';     X = 400;  Y = 48;   W = 1240; H = 1180 },
+    @{ From = 'autorun.png';  To = 'crop-autorun.png';  X = 400;  Y = 48;   W = 1240; H = 1180 },
     @{ From = 'systems.png';  To = 'crop-systems.png';  X = 0;    Y = 95;   W = 365;  H = 690 },
     @{ From = 'delete.png';   To = 'crop-delete.png';   X = 676;  Y = 399;  W = 690;  H = 478 },
     @{ From = 'video.png';    To = 'crop-video.png';    X = 880;  Y = 265;  W = 1130; H = 245 },

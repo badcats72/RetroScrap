@@ -24,20 +24,20 @@ public static partial class VideoTool
     /// Produit un MP4 H.264 léger (480 px de large, 30 i/s, son AAC) à partir d'une adresse (y compris un flux HLS Steam)
     /// ou d'un fichier local, en retirant si demandé les bandes noires ou gris foncé.
     /// </summary>
-    public static async Task<PreparedVideo> Make(string input, double start, double duration, bool cropBars)
+    public static async Task<PreparedVideo> Make(string input, double start, double duration, bool cropBars, CancellationToken stop = default)
     {
         var ffmpeg = Require();
         start = Math.Max(0, start);
         duration = Math.Clamp(duration, 3, MaxSeconds);
 
-        var crop = cropBars ? await DetectBars(ffmpeg, input, start, duration) : null;
+        var crop = cropBars ? await DetectBars(ffmpeg, input, start, duration, stop) : null;
         var filter = (crop is null ? "" : $"crop={crop.Value.W}:{crop.Value.H}:{crop.Value.X}:{crop.Value.Y},")
                      + $"scale='min({Width},iw)':-2,fps=30";
 
         var output = Path.Combine(AppPaths.CacheDir, Guid.NewGuid().ToString("N") + ".mp4");
         try
         {
-            var (exit, errors) = await Run(ffmpeg, TimeSpan.FromMinutes(4),
+            var (exit, errors) = await Run(ffmpeg, TimeSpan.FromMinutes(4), stop,
                 "-hide_banner", "-nostdin", "-y",
                 "-ss", Num(start), "-t", Num(duration), "-i", input,
                 "-map", "0:v:0", "-map", "0:a:0?",
@@ -81,9 +81,9 @@ public static partial class VideoTool
     /// - symétrique (autant de bande d'un côté que de l'autre) ;
     /// - pas plus de 45 % retirés sur une dimension.
     /// </summary>
-    private static async Task<Crop?> DetectBars(string ffmpeg, string input, double start, double duration)
+    private static async Task<Crop?> DetectBars(string ffmpeg, string input, double start, double duration, CancellationToken stop)
     {
-        var (exit, log) = await Run(ffmpeg, TimeSpan.FromMinutes(3),
+        var (exit, log) = await Run(ffmpeg, TimeSpan.FromMinutes(3), stop,
             "-hide_banner", "-nostdin",
             "-ss", Num(start), "-t", Num(duration), "-i", input,
             "-map", "0:v:0", "-vf", "fps=2,cropdetect=limit=0.26:round=2:reset=1", "-an", "-f", "null", "-");
@@ -140,7 +140,7 @@ public static partial class VideoTool
         return Tr.F("ffmpeg n'a pas pu préparer la vidéo. {0}", detail);
     }
 
-    private static async Task<(int Exit, string Errors)> Run(string ffmpeg, TimeSpan timeout, params string[] args)
+    private static async Task<(int Exit, string Errors)> Run(string ffmpeg, TimeSpan timeout, CancellationToken stop, params string[] args)
     {
         var info = new ProcessStartInfo(ffmpeg)
         {
@@ -162,7 +162,8 @@ public static partial class VideoTool
         using var process = started ?? throw new UserError("Impossible de lancer ffmpeg.");
         var errors = process.StandardError.ReadToEndAsync();
         _ = process.StandardOutput.ReadToEndAsync();
-        using var cancel = new CancellationTokenSource(timeout);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        cancel.CancelAfter(timeout);
         try
         {
             await process.WaitForExitAsync(cancel.Token);
@@ -170,6 +171,7 @@ public static partial class VideoTool
         catch (OperationCanceledException)
         {
             process.Kill(true);
+            stop.ThrowIfCancellationRequested();
             throw new UserError("La préparation de la vidéo a pris trop de temps.");
         }
         return (process.ExitCode, await errors);

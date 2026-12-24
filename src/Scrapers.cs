@@ -7,11 +7,13 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace RetroScrap;
 
-public sealed record SearchHit(string Source, string Id, string Name, string Detail);
+/// <summary>Jeu trouvé par une source ; <c>Score</c> : ressemblance du nom avec la recherche, de 0 à 1.</summary>
+public sealed record SearchHit(string Source, string Id, string Name, string Detail, double Score = 0);
 
 public sealed record Candidate(string Key, string Source, string Kind, string Role, int Width, int Height, string Detail)
 {
@@ -19,6 +21,10 @@ public sealed record Candidate(string Key, string Source, string Kind, string Ro
     public string Title { get; init; } = "";
     public string Length { get; init; } = "";
     public string Preview { get; init; } = "";
+
+    /// <summary>Vidéos : vient d'une collection de publicités et bandes-annonces de jeux, donc fiable sans relecture.</summary>
+    [JsonIgnore] public bool Official { get; init; }
+
 }
 
 /// <summary>Description et date de sortie proposées pour un jeu (date au format aaaa-mm-jj, ou vide).</summary>
@@ -96,6 +102,34 @@ public static class ImageTool
         target.Save(output, codec, quality);
         return (output.ToArray(), "jpg");
     }
+}
+
+/// <summary>
+/// Garde une demi-heure les réponses des sites (recherches, listes d'images) : revenir sur un jeu est immédiat,
+/// et le scrap automatique ne redemande pas ce qui vient d'être affiché.
+/// </summary>
+public sealed class ResultCache
+{
+    private static readonly TimeSpan Life = TimeSpan.FromMinutes(30);
+    private readonly ConcurrentDictionary<string, (DateTime Until, Task Value)> _items = new();
+
+    public async Task<T> Get<T>(string key, Func<Task<T>> load)
+    {
+        if (_items.TryGetValue(key, out var known) && known.Until > DateTime.UtcNow && !known.Value.IsFaulted && !known.Value.IsCanceled)
+            return await (Task<T>)known.Value;
+        if (_items.Count > 2000) _items.Clear();
+        var task = load();
+        _items[key] = (DateTime.UtcNow + Life, task);
+        try
+        {
+            var value = await task;
+            if (value is null) _items.TryRemove(key, out _);
+            return value;
+        }
+        catch { _items.TryRemove(key, out _); throw; }   // un échec n'est jamais retenu
+    }
+
+    public void Clear() => _items.Clear();
 }
 
 /// <summary>Télécharge et met en cache les images proposées.</summary>
@@ -268,26 +302,60 @@ public sealed class MediaCache(HttpClient http)
         finally { _gate.Release(); }
     }
 
-    /// <summary>Complète le format des images de la case Image et écarte celles qui n'existent pas.</summary>
+    /// <summary>
+    /// Complète le format des images de la case Image. Les captures d'un même jeu ont toutes le même format :
+    /// une seule est téléchargée par type et par source, au lieu de toutes.
+    /// </summary>
     public async Task<List<Candidate>> WithSizes(List<Candidate> list)
     {
-        var measured = await Task.WhenAll(list.Select(async candidate =>
+        static bool Unknown(Candidate c) => c.Width == 0 && c.Role == "image";
+
+        async Task<((string, string) Group, int Width, int Height)> Measure(IGrouping<(string, string), Candidate> group)
         {
-            if (candidate.Width > 0 || candidate.Role != "image") return candidate;
-            try
+            // La première peut manquer sur le site : on essaie jusqu'à trois images avant de renoncer.
+            foreach (var candidate in group.Take(3))
             {
-                var (width, height) = ImageTool.Size(await Get(candidate.Key, false));
-                return candidate with { Width = width, Height = height };
+                try
+                {
+                    var (width, height) = ImageTool.Size(await Get(candidate.Key, false));
+                    if (width > 0) return (group.Key, width, height);
+                }
+                catch (UserError) { }
             }
-            catch (UserError)
-            {
-                return null;
-            }
-        }));
-        return measured.OfType<Candidate>().ToList();
+            return (group.Key, 0, 0);
+        }
+
+        var measured = await Task.WhenAll(list.Where(Unknown).GroupBy(c => (c.Source, c.Kind)).Select(Measure));
+        var sizes = measured.ToDictionary(m => m.Group, m => (m.Width, m.Height));
+        var result = new List<Candidate>();
+        foreach (var candidate in list)
+        {
+            if (!Unknown(candidate)) { result.Add(candidate); continue; }
+            var (width, height) = sizes[(candidate.Source, candidate.Kind)];
+            if (width > 0) result.Add(candidate with { Width = width, Height = height });   // sinon : introuvable, on l'écarte
+        }
+        return result;
     }
 
+    /// <summary>Télécharge une image ; celles de Libretro passent par leur miroir GitHub quand leur serveur ne répond pas.</summary>
     private async Task<byte[]> Download(string url)
+    {
+        if (LibretroClient.MirrorOf(url) is not { } mirror) return await Fetch(url);
+        if (LibretroClient.MainServerDown)
+        {
+            try { return await Fetch(mirror); }
+            catch (UserError) { return await Fetch(url); }
+        }
+        try { return await Fetch(url); }
+        catch (UserError)
+        {
+            var data = await Fetch(mirror);
+            LibretroClient.NoteMainServerFailure();
+            return data;
+        }
+    }
+
+    private async Task<byte[]> Fetch(string url)
     {
         for (var attempt = 0; ; attempt++)
         {
@@ -376,7 +444,8 @@ public sealed class SteamGridClient(HttpClient http, SettingsStore store, MediaC
         return hits;
     }
 
-    public async Task<List<Candidate>> Media(string gameId)
+    /// <summary>Tous les types d'images d'un jeu, ou seulement ceux demandés (heroes, logos, grids, icons).</summary>
+    public async Task<List<Candidate>> Media(string gameId, params string[] only)
     {
         // Les logos et icônes n'existent pas en JPEG : l'API refuse ce format pour eux.
         const string pictures = "?mimes=image/png,image/jpeg&types=static&nsfw=false";
@@ -390,11 +459,16 @@ public sealed class SteamGridClient(HttpClient http, SettingsStore store, MediaC
             catch (UserError e) { errors.Add(e.Message); return []; }
         }
 
-        var results = await Task.WhenAll(
-            Safe($"heroes/game/{id}{pictures}", "Hero", "image"),
-            Safe($"logos/game/{id}{transparent}", "Logo", "marquee"),
-            Safe($"grids/game/{id}{pictures}", "Grille", GridRole),
-            Safe($"icons/game/{id}{transparent}", "Icône", "thumbnail"));
+        (string Type, string Filter, string Kind, string Role)[] types =
+        [
+            ("heroes", pictures, "Hero", "image"),
+            ("logos", transparent, "Logo", "marquee"),
+            ("grids", pictures, "Grille", GridRole),
+            ("icons", transparent, "Icône", "thumbnail"),
+        ];
+        var results = await Task.WhenAll(types
+            .Where(x => only.Length == 0 || only.Contains(x.Type))
+            .Select(x => Safe($"{x.Type}/game/{id}{x.Filter}", x.Kind, x.Role)));
         if (errors.Count == results.Length) throw new UserError(errors.First());
         return results.SelectMany(r => r).ToList();
     }
@@ -451,7 +525,7 @@ public sealed class SteamClient(HttpClient http, MediaCache cache)
             Asset("header.jpg", "header.jpg", "Bannière", "image"),
         };
 
-        using var doc = await Get($"https://store.steampowered.com/api/appdetails?l={Tr.SteamLanguage}&appids={appId}");
+        var doc = await Details(appId, "l=" + Tr.SteamLanguage);
         if (doc is null
             || !doc.RootElement.TryGetProperty(appId, out var entry)
             || !entry.TryGetProperty("data", out var data))
@@ -492,10 +566,10 @@ public sealed class SteamClient(HttpClient http, MediaCache cache)
     {
         if (!appId.All(char.IsAsciiDigit)) throw new UserError("Jeu Steam inconnu.");
         // Description dans la langue de l'interface ; date en anglais, la seule qui se lit de façon fiable.
-        var french = Get($"https://store.steampowered.com/api/appdetails?l={Tr.SteamLanguage}&appids={appId}");
-        var english = Get($"https://store.steampowered.com/api/appdetails?l=english&filters=release_date&appids={appId}");
-        using var fr = await french;
-        using var en = await english;
+        var french = Details(appId, "l=" + Tr.SteamLanguage);
+        var english = Details(appId, "l=english&filters=release_date");
+        var fr = await french;
+        var en = await english;
 
         if (fr is null || !fr.RootElement.TryGetProperty(appId, out var entry) || !entry.TryGetProperty("data", out var data)) return null;
         var title = data.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
@@ -515,13 +589,29 @@ public sealed class SteamClient(HttpClient http, MediaCache cache)
         return new InfoSuggestion("steam", title, desc, date);
     }
 
+    // La fiche d'un jeu sert aux images, aux vidéos et à la description : une seule demande suffit.
+    private readonly ResultCache _details = new();
+
+    private Task<JsonDocument?> Details(string appId, string options) =>
+        _details.Get(appId + "|" + options, () => Get($"https://store.steampowered.com/api/appdetails?{options}&appids={appId}"));
+
     private async Task<JsonDocument?> Get(string url)
     {
         try
         {
-            using var response = await http.GetAsync(url);
-            if (!response.IsSuccessStatusCode) return null;
-            return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            for (var attempt = 0; ; attempt++)
+            {
+                using var response = await http.GetAsync(url);
+                // Steam limite le nombre de demandes (environ 200 en 5 minutes) : on patiente un peu avant de renoncer.
+                if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt < 3)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(3 * (attempt + 1)));
+                    continue;
+                }
+                if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new UserError("Steam limite les demandes pour le moment. Réessaie dans quelques minutes.");
+                if (!response.IsSuccessStatusCode) return null;
+                return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            }
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -541,35 +631,53 @@ public sealed class ArchiveClient(HttpClient http, MediaCache cache)
 
     private static readonly string[] TrailerWords = ["trailer", "teaser", "bande annonce", "bande-annonce", "promo", "intro", "opening"];
 
-    public async Task<List<Candidate>> Videos(string query)
+    // Publicités télé et bandes-annonces de presse, rangées par l'Internet Archive : environ 6 000 jeux.
+    private static readonly string[] OfficialCollections = ["videogamecommercials", "videogameprev"];
+
+    /// <summary>Fiche trouvée ; <c>Official</c> si elle vient d'une de ces collections, <c>Context</c> : auteur, collections, mots-clés.</summary>
+    public sealed record Doc(string Id, string Title, bool Official, string Context);
+
+    /// <summary>Vidéos courtes d'un jeu. Avec <paramref name="keep"/>, seules les fiches retenues sont ouvertes : bien plus rapide.</summary>
+    public async Task<List<Candidate>> Videos(string query, Func<Doc, bool>? keep = null)
     {
         var words = new string(query.Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ').ToArray()).Trim();
         if (words.Length == 0) return [];
 
-        // D'abord les titres qui parlent de bande-annonce, puis le reste.
+        // D'abord les collections officielles, puis les titres qui parlent de bande-annonce, puis le reste.
+        var full = new string(NameMatch.SearchTerm(query).Select(ch => char.IsLetterOrDigit(ch) ? ch : ' ').ToArray()).Trim();
+        var official = Search($"title:({(full.Length > 0 ? full : words)}) AND mediatype:movies AND collection:({string.Join(" OR ", OfficialCollections)})", 10);
         var trailers = Search($"title:({words}) AND mediatype:movies AND (title:trailer OR title:teaser OR title:promo OR title:annonce OR title:intro)", 15);
         var others = Search($"title:({words}) AND mediatype:movies", 20);
-        var docs = (await trailers).Concat(await others).DistinctBy(d => d.Id).Take(25).ToList();
+        var docs = (await official).Concat(await trailers).Concat(await others).DistinctBy(d => d.Id)
+            .Where(d => keep is null || keep(d))
+            .OrderBy(d => d.Official && d.Title.Contains("(Jp)", StringComparison.OrdinalIgnoreCase))   // les pubs japonaises en dernier
+            .Take(keep is null ? 30 : 5).ToList();
 
-        var lists = await Task.WhenAll(docs.Select(d => Files(d.Id, d.Title)));
+        var lists = await Task.WhenAll(docs.Select(Files));
         return lists.SelectMany(l => l)
-            .OrderByDescending(c => TrailerWords.Any(w => c.Title.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(c => c.Official && NameMatch.Contains(query, c.Title))
+            .ThenByDescending(c => TrailerWords.Any(w => c.Title.Contains(w, StringComparison.OrdinalIgnoreCase)))
             .Take(30)
             .ToList();
     }
 
-    private async Task<List<(string Id, string Title)>> Search(string query, int rows)
+    private async Task<List<Doc>> Search(string query, int rows)
     {
-        using var found = await Get($"https://archive.org/advancedsearch.php?q={Uri.EscapeDataString(query)}&fl[]=identifier&fl[]=title&rows={rows}&output=json");
+        using var found = await Get($"https://archive.org/advancedsearch.php?q={Uri.EscapeDataString(query)}&fl[]=identifier&fl[]=title&fl[]=collection&fl[]=subject&fl[]=creator&rows={rows}&output=json");
         if (found is null || !found.RootElement.TryGetProperty("response", out var response)) return [];
+        // Un champ est un texte seul ou une liste, selon les fiches.
+        static string Field(JsonElement doc, string name) => doc.TryGetProperty(name, out var value) ? value.ToString() : "";
         return response.GetProperty("docs").EnumerateArray()
-            .Select(d => (Id: d.GetProperty("identifier").GetString() ?? "", Title: d.TryGetProperty("title", out var t) ? t.ToString() : ""))
+            .Select(d => new Doc(Field(d, "identifier"), Field(d, "title"),
+                OfficialCollections.Any(Field(d, "collection").Contains),
+                $"{Field(d, "collection")} {Field(d, "subject")} {Field(d, "creator")}"))
             .Where(d => d.Id.Length > 0)
             .ToList();
     }
 
-    private async Task<List<Candidate>> Files(string id, string title)
+    private async Task<List<Candidate>> Files(Doc doc)
     {
+        var (id, title) = (doc.Id, doc.Title);
         try
         {
             using var meta = await Get("https://archive.org/metadata/" + Uri.EscapeDataString(id));
@@ -592,7 +700,7 @@ public sealed class ArchiveClient(HttpClient http, MediaCache cache)
                 var url = $"https://archive.org/download/{Uri.EscapeDataString(id)}/{string.Join('/', v.Name.Split('/').Select(Uri.EscapeDataString))}";
                 var length = Duration(Seconds(v.Length));
                 return new Candidate(cache.Register(url, thumb), "archive", "Vidéo", "video", 0, 0, $"{title} · {length}")
-                { Title = title, Length = length, Preview = url };
+                { Title = title, Length = length, Preview = url, Official = doc.Official };
             }).ToList();
         }
         catch (UserError)
@@ -628,82 +736,16 @@ public sealed class ArchiveClient(HttpClient http, MediaCache cache)
     }
 }
 
-/// <summary>Descriptions tirées de Wikipédia et dates de sortie tirées de Wikidata (sans compte).</summary>
-public sealed class WikipediaClient(HttpClient http)
-{
-    public async Task<List<InfoSuggestion>> Search(string query)
-    {
-        // Wikipédia dans la langue de l'interface, puis en anglais si rien n'est trouvé.
-        var lang = Tr.Lang;
-        var results = await Search(query, lang, Tr.WikipediaHint(lang));
-        return results.Count > 0 || lang == "en" ? results : await Search(query, "en", Tr.WikipediaHint("en"));
-    }
 
-    private async Task<List<InfoSuggestion>> Search(string query, string lang, string hint)
-    {
-        using var found = await Get($"https://{lang}.wikipedia.org/w/api.php?action=query&list=search&format=json&srnamespace=0&srlimit=3&srsearch="
-            + Uri.EscapeDataString($"{query} {hint}"));
-        if (found is null || !found.RootElement.TryGetProperty("query", out var q)) return [];
-
-        var titles = q.GetProperty("search").EnumerateArray().Select(s => s.GetProperty("title").GetString() ?? "").ToList();
-        var pages = await Task.WhenAll(titles.Select(t => Summary(lang, t)));
-        return pages.OfType<InfoSuggestion>().ToList();
-    }
-
-    private async Task<InfoSuggestion?> Summary(string lang, string title)
-    {
-        using var page = await Get($"https://{lang}.wikipedia.org/api/rest_v1/page/summary/" + Uri.EscapeDataString(title.Replace(' ', '_')));
-        if (page is null) return null;
-        var root = page.RootElement;
-        if (root.TryGetProperty("type", out var type) && type.GetString() != "standard") return null;
-        var extract = root.TryGetProperty("extract", out var e) ? e.GetString() ?? "" : "";
-        if (extract.Length == 0) return null;
-        var item = root.TryGetProperty("wikibase_item", out var w) ? w.GetString() ?? "" : "";
-        var source = lang == Tr.Lang ? "wikipedia" : "wikipedia-en";
-        return new InfoSuggestion(source, root.GetProperty("title").GetString() ?? title, extract.Trim(), await ReleaseDate(item));
-    }
-
-    /// <summary>Date de publication la plus ancienne (propriété P577) ; jour 01 si seuls le mois ou l'année sont connus.</summary>
-    private async Task<string> ReleaseDate(string item)
-    {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(item, @"^Q\d+$")) return "";
-        using var claims = await Get($"https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&property=P577&entity={item}");
-        if (claims is null || !claims.RootElement.TryGetProperty("claims", out var all) || !all.TryGetProperty("P577", out var list)) return "";
-
-        var dates = new List<string>();
-        foreach (var claim in list.EnumerateArray())
-        {
-            if (!claim.GetProperty("mainsnak").TryGetProperty("datavalue", out var value)) continue;
-            var time = value.GetProperty("value").GetProperty("time").GetString() ?? "";
-            var precision = value.GetProperty("value").GetProperty("precision").GetInt32();
-            var m = System.Text.RegularExpressions.Regex.Match(time, @"^\+(\d{4})-(\d{2})-(\d{2})");
-            if (!m.Success || precision < 9) continue;
-            var month = precision >= 10 && m.Groups[2].Value != "00" ? m.Groups[2].Value : "01";
-            var day = precision >= 11 && m.Groups[3].Value != "00" ? m.Groups[3].Value : "01";
-            dates.Add($"{m.Groups[1].Value}-{month}-{day}");
-        }
-        return dates.Order(StringComparer.Ordinal).FirstOrDefault() ?? "";
-    }
-
-    private async Task<JsonDocument?> Get(string url)
-    {
-        try
-        {
-            using var response = await http.GetAsync(url);
-            if (!response.IsSuccessStatusCode) return null;
-            return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
-        {
-            throw new UserError("Wikipédia ne répond pas pour le moment.");
-        }
-    }
-}
-
-/// <summary>Bibliothèque publique de vignettes de RetroArch, classée par système.</summary>
+/// Bibliothèque publique de vignettes de RetroArch, classée par système. Quand son serveur ne répond pas,
+/// les mêmes fichiers sont pris dans le dépôt GitHub officiel (libretro-thumbnails).
+/// </summary>
 public sealed partial class LibretroClient(HttpClient http, MediaCache cache)
 {
     private const string Root = "https://thumbnails.libretro.com/";
+    private const string MirrorRoot = "https://raw.githubusercontent.com/libretro-thumbnails/";
+    private const string MirrorApi = "https://api.github.com/repos/libretro-thumbnails/";
+
     private static readonly (string Folder, string Kind, string Role)[] Kinds =
     [
         ("Named_Titles", "Écran titre", "image"),
@@ -712,9 +754,42 @@ public sealed partial class LibretroClient(HttpClient http, MediaCache cache)
         ("Named_Boxarts", "Jaquette", "thumbnail"),
     ];
 
-    private sealed record Entry(string Base, string Detail, string Href, string[] Tokens);
+    private sealed record Entry(string Base, string Detail, string File, HashSet<string> Tokens);
 
     private readonly ConcurrentDictionary<string, Lazy<Task<List<Entry>>>> _indexes = new();
+
+    /* --- Miroir --- */
+
+    private static long _downUntil;   // date (Ticks) jusqu'à laquelle le serveur principal est considéré en panne
+
+    public static bool MainServerDown => DateTime.UtcNow.Ticks < Interlocked.Read(ref _downUntil);
+    public static void NoteMainServerFailure() => Interlocked.Exchange(ref _downUntil, DateTime.UtcNow.AddMinutes(30).Ticks);
+
+    /// <summary>« Nintendo - Game Boy » s'appelle « Nintendo_-_Game_Boy » sur GitHub.</summary>
+    private static string Repository(string system) => system.Replace(' ', '_');
+
+    /// <summary>Adresse de la même image sur GitHub, ou null si l'adresse n'est pas une vignette Libretro.</summary>
+    public static string? MirrorOf(string url)
+    {
+        if (!url.StartsWith(Root, StringComparison.Ordinal)) return null;
+        var cut = url.IndexOf('/', Root.Length);
+        if (cut < 0) return null;
+        return MirrorRoot + Uri.EscapeDataString(Repository(Uri.UnescapeDataString(url[Root.Length..cut]))) + "/master" + url[cut..];
+    }
+
+    /* --- Listes de fichiers, gardées deux semaines sur le disque --- */
+
+    private static readonly TimeSpan IndexLife = TimeSpan.FromDays(14);
+    private static string IndexDir { get; } = Path.Combine(AppPaths.LocalDir, "libretro");
+    private static string IndexFile(string id) => Path.Combine(IndexDir, id.Replace('/', '~') + ".txt");
+
+    /// <summary>Oublie les listes gardées (bouton « Vider le cache »).</summary>
+    public void ClearIndexes()
+    {
+        _indexes.Clear();
+
+        try { if (Directory.Exists(IndexDir)) Directory.Delete(IndexDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
 
     [GeneratedRegex(@"href=""([^""?/][^""]*\.png)""", RegexOptions.IgnoreCase)]
     private static partial Regex PngLink();
@@ -722,63 +797,107 @@ public sealed partial class LibretroClient(HttpClient http, MediaCache cache)
     private Task<List<Entry>> Index(string system, string folder)
     {
         var id = system + "/" + folder;
-        return _indexes.GetOrAdd(id, _ => new Lazy<Task<List<Entry>>>(() => Load(id))).Value;
+        return _indexes.GetOrAdd(id, _ => new Lazy<Task<List<Entry>>>(() => Load(system, folder, id))).Value;
     }
 
-    private async Task<List<Entry>> Load(string id)
+    private async Task<List<Entry>> Load(string system, string folder, string id)
     {
         try
         {
-            var url = Root + string.Join('/', id.Split('/').Select(Uri.EscapeDataString)) + "/";
-            using var response = await http.GetAsync(url);
-            if (!response.IsSuccessStatusCode) return [];
-            var html = await response.Content.ReadAsStringAsync();
-            return PngLink().Matches(html).Select(m =>
+            var file = new FileInfo(IndexFile(id));
+            var saved = file.Exists ? await File.ReadAllLinesAsync(file.FullName) : [];
+            var names = saved;
+            if (saved.Length == 0 || file.LastWriteTimeUtc < DateTime.UtcNow - IndexLife)
             {
-                var href = WebUtility.HtmlDecode(m.Groups[1].Value);
-                var name = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(href));
-                var cut = name.IndexOf(" (", StringComparison.Ordinal);
-                var title = cut > 0 ? name[..cut] : name;
-                return new Entry(title, cut > 0 ? name[(cut + 1)..] : "", href, Tokens(title));
+                try { names = await FromMainServer(system, folder) ?? await FromMirror(system, folder); }
+                catch (UserError) when (saved.Length > 0) { names = saved; }   // mieux vaut une liste un peu ancienne que rien
+                if (names.Length > 0 && !ReferenceEquals(names, saved))
+                {
+                    Directory.CreateDirectory(IndexDir);
+                    await File.WriteAllLinesAsync(file.FullName, names);
+                }
+            }
+            return names.Select(name =>
+            {
+                var stem = Path.GetFileNameWithoutExtension(name);
+                var cut = stem.IndexOf(" (", StringComparison.Ordinal);
+                var title = cut > 0 ? stem[..cut] : stem;
+                return new Entry(title, cut > 0 ? stem[(cut + 1)..] : "", name, NameMatch.Words(title).ToHashSet());
             }).ToList();
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        catch
         {
             _indexes.TryRemove(id, out _);
+            throw;
+        }
+    }
+
+    /// <summary>Liste du serveur Libretro ; null s'il ne répond pas ou n'a pas (ou plus) ce dossier.</summary>
+    private async Task<string[]?> FromMainServer(string system, string folder)
+    {
+        if (MainServerDown) return null;
+        try
+        {
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var response = await http.GetAsync($"{Root}{Uri.EscapeDataString(system)}/{folder}/", wait.Token);
+            if (!response.IsSuccessStatusCode) return null;
+            var html = await response.Content.ReadAsStringAsync(wait.Token);
+            var names = PngLink().Matches(html).Select(m => Uri.UnescapeDataString(WebUtility.HtmlDecode(m.Groups[1].Value))).ToArray();
+            return names.Length > 0 ? names : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return null; }
+    }
+
+    /// <summary>
+    /// Même liste, lue sur GitHub ; vide si ce système ou ce dossier n'existe pas. GitHub accepte 60 listes par heure :
+    /// une seule demande par dossier, et la liste est ensuite gardée deux semaines.
+    /// </summary>
+    private async Task<string[]> FromMirror(string system, string folder)
+    {
+        try
+        {
+            using var response = await http.GetAsync($"{MirrorApi}{Uri.EscapeDataString(Repository(system))}/git/trees/master:{folder}");
+            if (response.StatusCode == HttpStatusCode.NotFound) return [];
+            if (!response.IsSuccessStatusCode) throw new UserError("La bibliothèque Libretro ne répond pas pour le moment.");
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            NoteMainServerFailure();   // le dossier existe bien : c'est donc le serveur principal qui a un problème
+            // Mode 120000 : lien vers une autre image de la liste, que GitHub ne suit pas.
+            return doc.RootElement.GetProperty("tree").EnumerateArray()
+                .Where(e => e.GetProperty("mode").GetString() != "120000")
+                .Select(e => e.GetProperty("path").GetString() ?? "")
+                .Where(p => p.EndsWith(".png", StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException)
+        {
+            Log.Error("Liste Libretro sur GitHub", e);
             throw new UserError("La bibliothèque Libretro ne répond pas pour le moment.");
         }
     }
 
-    private static string[] Tokens(string text)
+    /* --- Recherche --- */
+
+    /// <summary>Titres connus d'un système : ceux des jaquettes, ou des captures s'il n'y en a pas.</summary>
+    private async Task<List<Entry>> Titles(string system)
     {
-        var decomposed = text.Normalize(NormalizationForm.FormD);
-        var plain = new StringBuilder();
-        foreach (var c in decomposed)
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;
-            plain.Append(char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ');
-        }
-        return plain.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var index = await Index(system, "Named_Boxarts");
+        return index.Count > 0 ? index : await Index(system, "Named_Snaps");
     }
 
     public async Task<List<SearchHit>> Search(string query, string? system)
     {
         if (string.IsNullOrEmpty(system)) return [];
-        var wanted = Tokens(query);
-        if (wanted.Length == 0) return [];
+        var wanted = NameMatch.Words(query);
+        if (wanted.Count == 0) return [];
 
-        var index = await Index(system, "Named_Boxarts");
-        if (index.Count == 0) index = await Index(system, "Named_Snaps");
-
-        return index
+        return (await Titles(system))
             .GroupBy(e => e.Base)
             .Select(g =>
             {
                 var tokens = g.First().Tokens;
-                var matched = wanted.Count(w => tokens.Contains(w));
-                return (Title: g.Key, Matched: matched, Extra: tokens.Length - matched);
+                var matched = wanted.Count(tokens.Contains);
+                return (Title: g.Key, Matched: matched, Extra: tokens.Count - matched);
             })
-            .Where(x => (double)x.Matched / wanted.Length >= 0.6)
+            .Where(x => (double)x.Matched / wanted.Count >= 0.6)
             .OrderByDescending(x => x.Matched)
             .ThenBy(x => x.Extra)
             .Take(30)
@@ -786,23 +905,68 @@ public sealed partial class LibretroClient(HttpClient http, MediaCache cache)
             .ToList();
     }
 
-    public async Task<List<Candidate>> Media(string id)
+    /// <summary>
+    /// Jeu correspondant sans hésitation à une ROM : d'abord par le nom exact du fichier (les deux suivent la
+    /// convention No-Intro), sinon par le titre le plus proche. Null si rien n'est assez ressemblant.
+    /// </summary>
+    public async Task<string?> Identify(string system, string fileStem, string name)
+    {
+        var entries = await Titles(system);
+        var exact = FileName(fileStem);
+        var same = entries.FirstOrDefault(e => string.Equals(Path.GetFileNameWithoutExtension(e.File), exact, StringComparison.OrdinalIgnoreCase));
+        if (same is not null) return system + "|" + same.Base;
+
+        var best = entries.Select(e => e.Base).Distinct()
+            .Select(title => (Title: title, Score: Math.Max(NameMatch.Score(name, title), NameMatch.Score(fileStem, title))))
+            .OrderByDescending(x => x.Score).ThenBy(x => x.Title.Length)
+            .FirstOrDefault();
+        return best.Score >= NameMatch.Accept ? system + "|" + best.Title : null;
+    }
+
+    /// <summary>Les caractères interdits dans un nom de fichier sont remplacés par « _ » dans la bibliothèque.</summary>
+    private static string FileName(string stem) => string.Concat(stem.Select(c => "&*/:`<>?\\|\"".Contains(c) ? '_' : c));
+
+    private Candidate Image(string system, (string Folder, string Kind, string Role) kind, string file, string detail)
+    {
+        var url = $"{Root}{Uri.EscapeDataString(system)}/{kind.Folder}/{Uri.EscapeDataString(file)}";
+        return new Candidate(cache.Register(url, url), "libretro", kind.Kind, kind.Role, 0, 0, detail);
+    }
+
+    /// <summary>
+    /// Sans liste disponible : la bibliothèque nomme ses images comme les ROMs, on tente donc le nom exact du fichier,
+    /// puis sans la révision ni les langues. Les adresses qui n'existent pas sont écartées au téléchargement.
+    /// </summary>
+    public List<Candidate> Guess(string system, string fileStem, IReadOnlyCollection<string> kinds)
+    {
+        var lighter = Regex.Replace(fileStem, @"\s*\((Rev|v\d|En|Fr|Beta|Unl|Alt)[^)]*\)", "", RegexOptions.IgnoreCase).Trim();
+        var names = new[] { fileStem, lighter }.Select(FileName).Distinct().ToList();
+        return Kinds.Where(k => kinds.Contains(k.Kind)).SelectMany(k => names.Select(n => Image(system, k, n + ".png", ""))).ToList();
+    }
+
+    /// <summary>
+    /// Images d'un jeu, de tous les types ou seulement de ceux demandés. Avec le nom de la ROM, sa propre région passe en premier.
+    /// </summary>
+    public async Task<List<Candidate>> Media(string id, string? fileStem = null, IReadOnlyCollection<string>? only = null)
     {
         var split = id.IndexOf('|');
         if (split <= 0) throw new UserError("Jeu Libretro inconnu.");
         var system = id[..split];
         var title = id[(split + 1)..];
-        var list = new List<Candidate>();
-        foreach (var (folder, kind, role) in Kinds)
+        var lists = await Task.WhenAll(Kinds.Where(k => only is null || only.Contains(k.Kind)).Select(async kind =>
         {
-            var escaped = Uri.EscapeDataString(system) + "/" + folder + "/";
-            foreach (var entry in (await Index(system, folder)).Where(e => e.Base == title).Take(6))
-            {
-                var url = Root + escaped + entry.Href;
-                list.Add(new Candidate(cache.Register(url, url), "libretro", kind, role, 0, 0, entry.Detail));
-            }
-        }
-        return list;
+            var entries = (await Index(system, kind.Folder)).Where(e => e.Base == title);
+            if (fileStem is not null) entries = entries.OrderByDescending(e => Closeness(e.Detail, fileStem));
+            return entries.Take(6).Select(entry => Image(system, kind, entry.File, entry.Detail));
+        }));
+        return lists.SelectMany(l => l).ToList();
+    }
+
+    private static int Closeness(string detail, string fileStem)
+    {
+        if (detail.Length > 0 && fileStem.Contains(detail, StringComparison.OrdinalIgnoreCase)) return 100;
+        var regions = new[] { "USA", "Europe", "World", "France", "Japan" };
+        var shared = regions.Count(r => detail.Contains(r, StringComparison.OrdinalIgnoreCase) && fileStem.Contains(r, StringComparison.OrdinalIgnoreCase));
+        return shared * 10 - Array.FindIndex(regions, r => detail.Contains(r, StringComparison.OrdinalIgnoreCase)) - detail.Count(c => c == '(');
     }
 }
 

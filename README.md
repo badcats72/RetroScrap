@@ -22,15 +22,16 @@
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
-> 🚧 **Preview version (0.9).** Tested on Knulli and ROCKNIX. Feedback is welcome!
+> 🚧 **Preview version (0.10).** Tested on Knulli and ROCKNIX. Feedback is welcome!
 
 ---
 
 ## ✨ What it does
 
+- ✨ **Fills in everything by itself:** one click finds the missing pictures, logos, videos and descriptions for all your games.
 - 🖼️ **Adds artwork to your games:** a picture, a logo and a short video for each game, so your console's menu looks like a real game library.
 - 📝 **Adds descriptions and release dates**, found automatically.
-- 👀 **Lets you choose:** you see every suggestion before anything is changed on your console.
+- 👀 **Lets you choose:** prefer to pick them yourself? See every suggestion, game by game, before anything is changed.
 - 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window.
 - 🧰 **Takes care of the rest:** rename, hide or delete games, and look at the files on your SD card.
 
@@ -57,11 +58,10 @@ No account is needed to get started, and nothing is installed on your console.
 
 1. **[Download `RetroScrap.exe`](https://github.com/badcats72/RetroScrap/releases/latest) and double-click it.** The first time, Windows may warn you ([see why](#starting-retroscrap)), and the **⚙ Settings** window opens by itself.
 2. **Add your console:** give it a name, choose its system (Knulli, ROCKNIX…), then fill in its IP address and password. See [how to connect over Wi-Fi](#connect-my-console-over-wi-fi) if you're not sure.
-3. **Pick a system** on the left, for example *Game Boy Advance*, then **pick a game**.
-4. **Click a box** (*Image*, *Logo* or *Video*) and **click the suggestion you like**.
-5. Click **Save to the console**, then **Reload the console**. Your console's menu now shows the new pictures.
+3. Click **✨ Auto scrape** above the game list, choose what you want (pictures, logos…) and for which systems, then click **Start**.
+4. When it's done, click **⟳ Reload the console**. Your console's menu now shows the new pictures.
 
-That's it! The rest of this page explains each feature in detail.
+That's it! A game wasn't found, or you'd like another picture? Click the game, then a box (*Image*, *Logo* or *Video*), and pick the suggestion you like. The rest of this page explains each feature in detail.
 
 ---
 
@@ -99,6 +99,26 @@ Everything works the same way. When you're done, use **Eject** in Windows before
 
 > ⚠️ Windows can only open cards (or partitions) formatted as **FAT32 or exFAT**. Some systems keep the games on a Linux partition (ext4) that Windows can't read: if no `roms` folder shows up, use Wi-Fi instead.
 
+### Complete all my games automatically
+
+Click **✨ Auto scrape** above the game list.
+
+<img src="docs/screenshots/en/crop-auto.png" alt="Auto scrape: what to get, which kind of image, which systems" width="640">
+
+1. **Choose what to get:** image, logo, video, description, or any mix of these. Videos take longer, so they are off at first.
+2. **Choose the kind of image you prefer:** a gameplay picture, the title screen, the box art, or an official artwork. If a game doesn't have that kind, RetroScrap uses another one (untick the box if you'd rather leave it empty).
+3. **Choose the systems**, then click **Start**.
+
+RetroScrap works through the games on its own and shows each result. You can keep using it in the meantime: click **Keep going in the background** and follow the progress at the top of the window. **Stop** ends it at any time, and everything already found is kept.
+
+<img src="docs/screenshots/en/crop-autorun.png" alt="Auto scrape results" width="640">
+
+- **What's already there is never replaced**, so you can run it again whenever you add games.
+- When RetroScrap isn't sure it found the right game, it adds nothing rather than a wrong picture. Those games are listed under **To finish by hand**: click one to open it and choose yourself.
+- Hidden games are skipped.
+
+> 💡 A free [SteamGridDB key](#get-logos-from-steamgriddb-optional-free) helps a lot to find logos.
+
 ### Add a picture or a logo to a game
 
 1. Pick a game in the list.
@@ -108,7 +128,8 @@ Everything works the same way. When you're done, use **Eject** in Windows before
 
 <img src="docs/screenshots/en/crop-media.png" alt="Image, logo and video boxes" width="720">
 
-- The **Image** box only suggests wide pictures that fit retro screens well (4:3 first).
+- The **Image** box only suggests wide pictures that fit retro screens well (4:3 first). Use **Show first** to start with gameplay pictures, title screens, box art or artwork.
+- The first 12 suggestions are shown right away. Click **Show more** below them to see the others.
 - Didn't find the right game? Change the name in the **Search** box, for example its English name, and press **Search**.
 - Want your own picture? Open **Add my own image or video**: paste an image address, pick a file from your PC, or copy an image and press **Ctrl+V**.
 - Changed your mind? The **✕** on a box removes that picture.
@@ -155,7 +176,7 @@ Each game in the list has four small icons: **picture**, **logo**, **video** and
 
 <img src="docs/screenshots/en/crop-icons.png" alt="Status icons in the game list" width="420">
 
-Tick **Missing images** above the list to show only the games that still need a picture or a logo.
+Tick **Missing images** above the list to show only the games that still need a picture or a logo. Then use **Save and next ▸** instead of **Save to the console**: it saves and opens the next incomplete game for you.
 
 ### Make my changes show up on the console
 
@@ -280,6 +301,9 @@ Check your Internet connection and click **Try again**. If gyan.dev can't be rea
 **“The video is no longer available” or “couldn't be downloaded”**
 The website removed the video or didn't answer. Search again, or pick another trailer.
 
+**Auto scrape didn't find a video**
+It only accepts official trailers and TV ads, so that a wrong video never ends up on your console. Open the game and click the **Video** box: you will usually see more suggestions there.
+
 **Preparing a video takes long or stops**
 Steam trailers are downloaded while the clip is made. On a slow connection, choose a start time near the beginning of the trailer, or use a video file from your PC.
 
@@ -293,6 +317,12 @@ Click **⟳ Reload the console**, or restart the console. With the SD card, make
 
 **No pictures found for a game**
 Try another name in the **Search** box: the English title, without the region or version (`(Europe)`, `v1.1`…). You can also use **Search Google Images** and paste the picture with **Ctrl+V**.
+
+**“The list of retro images (Libretro) is unavailable right now”**
+The picture library is offline or has received too many requests from your connection. RetroScrap keeps going with the other sources. Run **Auto scrape** again an hour later: it only looks for what's still missing.
+
+**The descriptions take a while in Auto scrape**
+Wikipedia limits the number of requests. Pictures are saved first, so you can click **Stop** during this step without losing anything.
 
 **“SteamGridDB API key rejected”**
 Copy the key again from [your SteamGridDB preferences](https://www.steamgriddb.com/profile/preferences/api), paste it in **⚙ Settings → Image sources**, then click **Test the key**.
@@ -323,6 +353,8 @@ Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed.
 - A single Windows program (C#/.NET 10). Its window shows a local web interface (WebView2) that only listens on `127.0.0.1` and is protected by a random token.
 - The console is reached over SSH/SFTP ([SSH.NET](https://github.com/sshnet/SSH.NET)), or as a plain folder when the SD card is in the PC.
 - Pictures go to `images/` and videos to `videos/` in each system folder; `gamelist.xml` is updated in place.
+- Auto scrape (`src/AutoScrap.cs`) handles four games at a time and saves the game list in small batches. Names are compared in `src/NameMatch.cs`: regions, acronyms, roman numerals and episode numbers are taken into account, and a doubtful match is refused.
+- Libretro pictures come from `thumbnails.libretro.com`, or from the project's GitHub mirror when that server doesn't answer. File lists are kept for two weeks in `%LOCALAPPDATA%\RetroScrap\libretro`.
 - Videos are encoded with FFmpeg: H.264, 480 px wide, 30 fps, AAC audio. FFmpeg is not bundled: it is looked for next to the program (`tools\ffmpeg.exe`), in `%LOCALAPPDATA%\RetroScrap\tools` and in the `PATH`, or downloaded on demand from gyan.dev with its SHA-256 checksum verified (`src/Ffmpeg.cs`).
 - Settings are stored in `%APPDATA%\RetroScrap`; passwords and keys are encrypted with Windows DPAPI. Errors are logged to `%LOCALAPPDATA%\RetroScrap\retroscrap.log`.
 - Interface texts live in `src/ui/i18n.js` and server messages in `src/Tr.Texts.cs` (French text as the key, then English, German, Spanish, Portuguese, Italian).

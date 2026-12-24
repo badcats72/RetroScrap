@@ -11,7 +11,11 @@ public sealed record SystemInfo(string Id, string Name, int Count, string? Libre
 public sealed record RenameResult(string Path, int Saves);
 
 public sealed record GameInfo(string Path, string File, string Name, bool InGamelist, bool IsPort, bool Hidden, string Folder,
-    Dictionary<string, string?> Images, string Desc, string ReleaseDate);
+    Dictionary<string, string?> Images, string Desc, string ReleaseDate)
+{
+    /// <summary>Nom proposé pour la recherche : sans région ni version, sigles développés.</summary>
+    public string Search => NameMatch.SearchTerm(Name);
+}
 
 /// <summary>Le fichier gamelist.xml d'un système : c'est lui qui associe les images aux jeux.</summary>
 public sealed class Gamelist
@@ -55,9 +59,25 @@ public sealed class Gamelist
         return path.StartsWith("./") ? path[2..] : path;
     }
 
-    public XElement? Find(string rel) =>
-        Games.FirstOrDefault(g => Norm((string?)g.Element("path") ?? "") == rel)
-        ?? Games.FirstOrDefault(g => string.Equals(Norm((string?)g.Element("path") ?? ""), rel, StringComparison.OrdinalIgnoreCase));
+    // Tables de recherche par chemin : sans elles, afficher un système de 3 000 jeux relisait 3 000 fois la liste.
+    private Dictionary<string, XElement>? _byPath;
+    private Dictionary<string, XElement>? _byPathAnyCase;
+
+    public XElement? Find(string rel)
+    {
+        if (_byPath is null || _byPathAnyCase is null)
+        {
+            _byPath = new(StringComparer.Ordinal);
+            _byPathAnyCase = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var game in Games)
+            {
+                var path = Norm((string?)game.Element("path") ?? "");
+                _byPath.TryAdd(path, game);
+                _byPathAnyCase.TryAdd(path, game);
+            }
+        }
+        return _byPath.GetValueOrDefault(rel) ?? _byPathAnyCase.GetValueOrDefault(rel);
+    }
 
     public XElement Ensure(string rel, string name)
     {
@@ -65,6 +85,8 @@ public sealed class Gamelist
         if (game is not null) return game;
         game = new XElement("game", new XElement("path", "./" + rel), new XElement("name", name));
         _doc.Root!.Add(game);
+        _byPath![rel] = game;
+        _byPathAnyCase![rel] = game;
         return game;
     }
 
@@ -97,6 +119,9 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     private static readonly HashSet<string> PortExt = new(StringComparer.OrdinalIgnoreCase) { ".sh", ".port", ".squashfs", ".pygame" };
 
     private static readonly HashSet<string> DiscTracks = new(StringComparer.OrdinalIgnoreCase) { ".bin", ".img", ".sub", ".raw", ".wav", ".iso" };
+
+    // Les scripts utilitaires des ports sont dans leur dossier ou juste en dessous.
+    private const int PortDepth = 4;
 
     private static bool IsPorts(string system) => system.Equals("ports", StringComparison.OrdinalIgnoreCase);
 
@@ -145,19 +170,32 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     {
         _portScripts.TryRemove(profileId, out _);
         var fs = manager.Get(profileId);
-        var result = new List<SystemInfo>();
-        foreach (var dir in fs.List("").Where(e => e.IsDir && !e.Name.StartsWith('.') && !NotSystems.Contains(e.Name)))
-        {
-            List<FsEntry> entries;
-            try { entries = fs.List(dir.Name); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException) { continue; }
 
-            var count = entries.Count(e => !e.IsDir && IsGameFile(dir.Name, e.Name));
-            var hasList = entries.Any(e => e.Name.Equals("gamelist.xml", StringComparison.OrdinalIgnoreCase));
-            if (count > 0 || hasList)
-                result.Add(new SystemInfo(dir.Name, dir.Name, count, LibretroSystems.ForFolder(dir.Name), IsNameOnly(dir.Name)));
+        // Une seule demande pour tous les systèmes (« gba/jeu.gba »…), au lieu d'une par dossier : la console en a souvent 150.
+        List<string> files;
+        try { files = fs.FindFiles("", null, 2); }
+        catch (UserError) { files = []; }
+        if (files.Count == 0) files = ListEachSystem(fs);
+
+        return files.Select(f => f.Split('/', 2)).Where(p => p.Length == 2 && !p[0].StartsWith('.') && !NotSystems.Contains(p[0]))
+            .GroupBy(p => p[0], p => p[1])
+            .Select(g => (Name: g.Key, Count: g.Count(name => IsGameFile(g.Key, name)),
+                HasList: g.Any(name => name.Equals("gamelist.xml", StringComparison.OrdinalIgnoreCase))))
+            .Where(s => s.Count > 0 || s.HasList)
+            .Select(s => new SystemInfo(s.Name, s.Name, s.Count, LibretroSystems.ForFolder(s.Name), IsNameOnly(s.Name)))
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Même liste dossier par dossier, pour une console dont la commande « find » ne convient pas.</summary>
+    private static List<string> ListEachSystem(IConsoleFs fs)
+    {
+        var files = new List<string>();
+        foreach (var dir in fs.List("").Where(e => e.IsDir))
+        {
+            try { files.AddRange(fs.List(dir.Name).Where(e => !e.IsDir).Select(e => dir.Name + "/" + e.Name)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException) { }
         }
-        return result.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return files;
     }
 
     public List<GameInfo> Games(string profileId, string system)
@@ -171,7 +209,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         if (isPorts)
         {
             // EmulationStation affiche aussi les scripts des sous-dossiers : il faut les voir pour pouvoir les masquer.
-            var scripts = _portScripts.GetOrAdd(profileId, _ => fs.FindFiles(system, PortExt)
+            var scripts = _portScripts.GetOrAdd(profileId, _ => fs.FindFiles(system, PortExt, PortDepth)
                 .Where(rel => !rel.Split('/').SkipLast(1).Any(IsNotGameFolder) && !RelPath.Name(rel).StartsWith('.'))
                 .ToList());
             files.AddRange(scripts);
@@ -257,10 +295,19 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         if (IsPorts(system)) _portScripts.TryRemove(profileId, out _);
     }
 
+    // Le scrap automatique et l'utilisateur peuvent modifier la même gamelist en même temps : chacun son tour.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _listGates = new();
+    private object Gate(string profileId, string system) => _listGates.GetOrAdd(profileId + "|" + system.ToLowerInvariant(), _ => new object());
+
     /// <summary>Masque ou réaffiche des jeux sur la console : seule la gamelist change, jamais les fichiers.</summary>
     public int SetHidden(string profileId, string system, IEnumerable<string> games, bool hidden)
     {
         system = RelPath.Clean(system);
+        lock (Gate(profileId, system)) return SetHiddenCore(profileId, system, games, hidden);
+    }
+
+    private int SetHiddenCore(string profileId, string system, IEnumerable<string> games, bool hidden)
+    {
         var fs = manager.Get(profileId);
         var list = Gamelist.Load(fs, system);
         var count = 0;
@@ -304,63 +351,135 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     private static string SafeBase(string rel) =>
         Regex.Replace(Path.GetFileNameWithoutExtension(rel), @"[\\/:*?""<>|]", "_");
 
-    public async Task<int> Apply(string profileId, string system, string gamePath, Dictionary<string, string?> selections, string? desc, string? releaseDate)
+    /// <summary>Média prêt à être écrit sur la console, au bon format et à la bonne taille.</summary>
+    public sealed record MediaFile(string Role, byte[] Data, string Ext);
+
+    /// <summary>
+    /// Modification d'une fiche de jeu. Médias : nouvelle valeur par rôle, vide pour retirer. Description et date :
+    /// null = inchangé, vide = retiré. <c>Before</c> : valeurs attendues ; un média changé entre-temps n'est pas écrasé.
+    /// </summary>
+    public sealed record EntryChange(string Game, IReadOnlyDictionary<string, string> Media, string? Desc = null, string? Date = null,
+        IReadOnlyDictionary<string, string?>? Before = null);
+
+    /// <summary>Télécharge un média choisi (s'il n'est pas déjà en cache) et le met au format de la console.</summary>
+    public async Task<MediaFile> Prepare(string role, string key)
     {
-        DateOnly? date = null;
-        if (!string.IsNullOrWhiteSpace(releaseDate))
-        {
-            if (!DateOnly.TryParseExact(releaseDate.Trim(), "yyyy-MM-dd", out var parsed)) throw new UserError("Date de sortie invalide.");
-            date = parsed;
-        }
+        var raw = await cache.Get(key, full: true);
+        // Un logo n'occupe qu'une partie de l'écran : plus large, il alourdit la carte et ralentit le menu pour rien.
+        var width = store.Current.MaxImageWidth;
+        if (role == "marquee" && width > LogoWidth) width = LogoWidth;
+        var (data, ext) = role == "video" ? VideoTool.Check(raw) : ImageTool.Prepare(raw, width);
+        return new MediaFile(role, data, ext);
+    }
 
+    private const int LogoWidth = 640;
+
+    private static string OwnBase(string game, string role)
+    {
+        var (_, suffix, folder) = Roles.First(r => r.Role == role);
+        return $"./{folder}/{SafeBase(game)}-{suffix}.";
+    }
+
+    /// <summary>Écrit les fichiers d'un jeu sur la console ; renvoie la valeur à mettre dans la gamelist pour chaque rôle.</summary>
+    public Dictionary<string, string> WriteFiles(string profileId, string system, string game, IEnumerable<MediaFile> files)
+    {
         system = RelPath.Clean(system);
-        var game = RelPath.Clean(gamePath);
-        var fs = manager.Get(profileId);
-        var list = Gamelist.Load(fs, system);
-        var entry = list.Ensure(game, Path.GetFileNameWithoutExtension(RelPath.Name(game)));
-        var maxWidth = store.Current.MaxImageWidth;
-        var written = 0;
-
-        foreach (var (role, suffix, folder) in Roles)
+        game = RelPath.Clean(game);
+        var values = new Dictionary<string, string>();
+        foreach (var file in files)
         {
-            if (!selections.TryGetValue(role, out var key)) continue;
-            var ownBase = $"./{folder}/{SafeBase(game)}-{suffix}.";
-            var old = ((string?)entry.Element(role))?.Trim();
+            var value = OwnBase(game, file.Role) + file.Ext;
+            manager.Get(profileId).Write(RelPath.Join(system, RelPath.Clean(value)), file.Data);
+            values[file.Role] = value;
+        }
+        return values;
+    }
 
-            if (string.IsNullOrEmpty(key))
+    /// <summary>Met à jour plusieurs fiches en une seule écriture de la gamelist ; renvoie les jeux tels qu'ils sont maintenant.</summary>
+    public List<GameInfo> SaveEntries(string profileId, string system, IReadOnlyCollection<EntryChange> changes)
+    {
+        system = RelPath.Clean(system);
+        var result = new List<GameInfo>();
+        if (changes.Count == 0) return result;
+        lock (Gate(profileId, system))
+        {
+            var fs = manager.Get(profileId);
+            var list = Gamelist.Load(fs, system);
+            var outdated = new List<(string? Old, string Own, string? Keep)>();
+            foreach (var change in changes)
             {
-                entry.Element(role)?.Remove();
-                DeleteOwn(fs, system, old, ownBase, keep: null);
-                continue;
+                var game = RelPath.Clean(change.Game);
+                // Scrap automatique : le jeu a pu être renommé ou supprimé depuis le début.
+                if (change.Before is not null && list.Find(game) is null && !fs.Exists(RelPath.Join(system, game))) continue;
+
+                var entry = list.Ensure(game, Path.GetFileNameWithoutExtension(RelPath.Name(game)));
+                foreach (var (role, value) in change.Media)
+                {
+                    var old = ((string?)entry.Element(role))?.Trim();
+                    if (change.Before is not null && (old ?? "") != (change.Before.GetValueOrDefault(role) ?? "")) continue;
+                    if (value.Length == 0) entry.Element(role)?.Remove(); else entry.SetElementValue(role, value);
+                    outdated.Add((old, OwnBase(game, role), value.Length == 0 ? null : value));
+                }
+                if (change.Desc is not null)
+                {
+                    // Les caractères de contrôle (copiés d'une page web) rendraient le fichier XML invalide.
+                    var text = Regex.Replace(change.Desc.Trim().Replace("\r\n", "\n"), @"[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]", "");
+                    if (text.Length == 0) entry.Element("desc")?.Remove(); else entry.SetElementValue("desc", text);
+                }
+                if (change.Date is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(change.Date)) entry.Element("releasedate")?.Remove();
+                    else if (DateOnly.TryParseExact(change.Date.Trim(), "yyyy-MM-dd", out var date))
+                        entry.SetElementValue("releasedate", date.ToString("yyyyMMdd") + "T000000");
+                    else throw new UserError("Date de sortie invalide.");
+                }
+                result.Add(Describe(system, game, entry));
             }
-
-            var raw = await cache.Get(key, full: true);
-            var (data, ext) = role == "video" ? VideoTool.Check(raw) : ImageTool.Prepare(raw, maxWidth);
-            var value = ownBase + ext;
-            fs.Write(RelPath.Join(system, RelPath.Clean(value)), data);
-            DeleteOwn(fs, system, old, ownBase, keep: value);
-            entry.SetElementValue(role, value);
-            written++;
+            list.Save();
+            // Une fois la liste enregistrée seulement : une coupure ne laisse jamais un jeu pointer vers un fichier supprimé.
+            foreach (var (old, own, keep) in outdated) DeleteOwn(fs, system, old, own, keep);
         }
+        return result;
+    }
 
-        // null : champ inchangé ; texte vide : champ retiré.
-        if (desc is not null)
+    /// <summary>Enregistre les choix faits à la main pour un jeu ; renvoie le jeu à jour.</summary>
+    public async Task<GameInfo> Apply(string profileId, string system, string gamePath, Dictionary<string, string?> selections, string? desc, string? releaseDate)
+    {
+        var known = selections.Where(s => Roles.Any(r => r.Role == s.Key)).ToList();
+        var files = await Task.WhenAll(known.Where(s => !string.IsNullOrEmpty(s.Value)).Select(s => Prepare(s.Key, s.Value!)));
+        var media = WriteFiles(profileId, system, gamePath, files);
+        foreach (var (role, _) in known.Where(s => string.IsNullOrEmpty(s.Value))) media[role] = "";
+        return SaveEntries(profileId, system, [new EntryChange(gamePath, media, desc, releaseDate)]).Single();
+    }
+
+    /// <summary>
+    /// Rôles à compléter pour chaque jeu : ceux qui sont vides, et ceux dont le fichier a disparu de la carte
+    /// (liste héritée d'un autre logiciel, images effacées…).
+    /// </summary>
+    public Dictionary<string, HashSet<string>> MissingMedia(string profileId, string system, IReadOnlyCollection<GameInfo> games, IReadOnlyCollection<string> roles)
+    {
+        system = RelPath.Clean(system);
+        var fs = manager.Get(profileId);
+        var folders = new Dictionary<string, HashSet<string>?>(StringComparer.OrdinalIgnoreCase);
+
+        bool OnCard(string value)
         {
-            // Les caractères de contrôle (copiés d'une page web) rendraient le fichier XML invalide.
-            var text = Regex.Replace(desc.Trim().Replace("\r\n", "\n"), @"[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]", "");
-            if (text.Length == 0) entry.Element("desc")?.Remove();
-            else entry.SetElementValue("desc", text);
-            written++;
-        }
-        if (releaseDate is not null)
-        {
-            if (date is null) entry.Element("releasedate")?.Remove();
-            else entry.SetElementValue("releasedate", date.Value.ToString("yyyyMMdd") + "T000000");
-            written++;
+            string? rel;
+            try { rel = ResolveImage(profileId, system, value); } catch (UserError) { return true; }
+            if (rel is null) return true;   // rangé ailleurs que dans les ROMs : on ne peut pas savoir, on n'y touche pas
+            var dir = RelPath.Dir(rel);
+            if (!folders.TryGetValue(dir, out var names))
+            {
+                try { names = fs.List(dir).Where(e => !e.IsDir && e.Size > 0).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase); }
+                catch (Exception e) when (e is UserError or IOException or Renci.SshNet.Common.SftpPathNotFoundException) { names = []; }
+                folders[dir] = names;
+            }
+            return names!.Contains(RelPath.Name(rel));
         }
 
-        list.Save();
-        return written;
+        return games.ToDictionary(g => g.Path, g => roles
+            .Where(role => g.Images.GetValueOrDefault(role) is not { Length: > 0 } value || !OnCard(value))
+            .ToHashSet());
     }
 
     private static void DeleteOwn(IConsoleFs fs, string system, string? old, string ownBase, string? keep)
@@ -374,6 +493,11 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     public RenameResult Rename(string profileId, string system, string gamePath, string newName)
     {
         system = RelPath.Clean(system);
+        lock (Gate(profileId, system)) return RenameCore(profileId, system, gamePath, newName);
+    }
+
+    private RenameResult RenameCore(string profileId, string system, string gamePath, string newName)
+    {
         var game = RelPath.Clean(gamePath);
         newName = newName.Trim();
         var fs = manager.Get(profileId);
@@ -530,12 +654,15 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         game = RelPath.Clean(game);
         var fs = manager.Get(profileId);
 
-        var list = Gamelist.Load(fs, system);
-        var entry = list.Find(game);
-        if (entry is not null)
+        lock (Gate(profileId, system))
         {
-            entry.Remove();
-            list.Save();
+            var list = Gamelist.Load(fs, system);
+            var entry = list.Find(game);
+            if (entry is not null)
+            {
+                entry.Remove();
+                list.Save();
+            }
         }
         foreach (var rel in plan.Files.Concat(plan.Media)) fs.Delete(RelPath.Join(system, rel));
         if (withFolders) foreach (var rel in plan.Folders) fs.DeleteDir(RelPath.Join(system, rel));

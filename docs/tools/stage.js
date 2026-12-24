@@ -6,6 +6,7 @@ window.stage = async function (shot) {
   document.querySelector('.col.games').classList.remove('dropping');
   for (let i = 0; i < 40 && !S.systems.length; i++) await wait(250);
   const sd = t('Carte SD : {path}', { path: 'E:\\roms' });
+  if (S.showHiddenSystems && shot !== 'systems') { S.showHiddenSystems = false; renderSystems(); }
 
   if (shot === 'main' || shot === 'video' || shot === 'desc') {
     if (S.system?.id !== 'ports') await selectSystem(S.systems.find((s) => s.id === 'ports'));
@@ -37,6 +38,20 @@ window.stage = async function (shot) {
     await wait(3000);
     if (shot === 'systems') { S.showHiddenSystems = true; renderSystems(); }
     if (shot === 'delete') { $('delete').click(); await wait(1200); }
+  }
+  if (shot === 'auto' || shot === 'autorun') {
+    if (S.system?.id !== 'ports') await selectSystem(S.systems.find((s) => s.id === 'ports'));
+    await wait(600);
+    $('openAuto').click();
+    await wait(800);
+    $('autoAll').click();
+    if (shot === 'autorun') {
+      // Sans les descriptions : ces jeux amateurs n'ont pas de page Wikipédia.
+      if (AUTO.media.desc) { AUTO.media.desc = false; renderAutoForm(); }
+      $('autoStart').click();
+      for (let i = 0; i < 300 && AUTO.state?.phase !== 'done'; i++) await wait(100);
+      await wait(800);
+    }
   }
   if (shot === 'ffmpeg') {
     $('openSettings').click();

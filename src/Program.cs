@@ -165,9 +165,12 @@ internal static class WebApi
         var videoLibrary = new VideoLibrary();
         _ = Task.Run(cache.Trim);   // remet le cache sous ses limites au démarrage
         var library = new ConsoleLibrary(store, manager, cache);
+        var results = new ResultCache();
+        var auto = new AutoScraper(library, cache, results, videoLibrary, store, sgdb, steam, libretro, archive, wikipedia);
         var explorer = new FileExplorer(manager, library);
 
         var app = builder.Build();
+        app.Lifetime.ApplicationStopping.Register(auto.Shutdown);   // fenêtre fermée pendant un scrap : on enregistre ce qui est prêt
 
         app.Use(async (ctx, next) =>
         {
@@ -206,6 +209,7 @@ internal static class WebApi
         {
             ("/", "index.html", "text/html; charset=utf-8"),
             ("/app.js", "app.js", "text/javascript; charset=utf-8"),
+            ("/auto.js", "auto.js", "text/javascript; charset=utf-8"),
             ("/i18n.js", "i18n.js", "text/javascript; charset=utf-8"),
             ("/style.css", "style.css", "text/css; charset=utf-8"),
             ("/logo.png", "logo.png", "image/png"),
@@ -349,39 +353,49 @@ internal static class WebApi
         app.MapGet("/api/systems", (string profile) => library.Systems(profile));
         app.MapGet("/api/games", (string profile, string system) => library.Games(profile, system));
 
-        app.MapGet("/api/console-image", (string profile, string system, string path) =>
+        app.MapGet("/api/console-image", (HttpContext ctx, string profile, string system, string path) =>
         {
             var data = library.ReadImage(profile, system, path);
-            return data is null ? Results.NotFound() : Results.Bytes(data, ImageTool.Mime(data), enableRangeProcessing: true);
+            if (data is null) return Results.NotFound();
+            // L'adresse change après chaque modification (paramètre v) : l'image peut être gardée par l'interface.
+            ctx.Response.Headers.CacheControl = "private, max-age=3600";
+            return Results.Bytes(data, ImageTool.Mime(data), enableRangeProcessing: true);
         });
 
         app.MapPost("/api/search", async (SearchReq req) =>
         {
             if (string.IsNullOrWhiteSpace(req.Query)) throw new UserError("Saisis un nom de jeu.");
             var query = req.Query.Trim();
-            return req.Source switch
+            var hits = await results.Get($"search|{req.Source}|{req.System}|{query}|{Tr.Lang}", () => req.Source switch
             {
-                "sgdb" => await sgdb.Search(query),
-                "steam" => await steam.Search(query),
-                "libretro" => await libretro.Search(query, req.System),
+                "sgdb" => sgdb.Search(query),
+                "steam" => steam.Search(query),
+                "libretro" => libretro.Search(query, req.System),
                 _ => throw new UserError("Source inconnue."),
-            };
+            });
+            // Les noms les plus proches d'abord ; à égalité, l'ordre du site est gardé.
+            return hits.Select(hit => hit with { Score = NameMatch.Score(query, hit.Name) }).OrderByDescending(hit => hit.Score).ToList();
         });
 
-        app.MapGet("/api/media", async (string source, string id) => await cache.WithSizes(source switch
+        app.MapGet("/api/media", async (string source, string id) => await results.Get($"media|{source}|{id}|{Tr.Lang}", async () => await cache.WithSizes(source switch
         {
             "sgdb" => await sgdb.Media(id),
             "steam" => await steam.Media(id),
             "libretro" => await libretro.Media(id),
             _ => throw new UserError("Source inconnue."),
-        }));
+        })));
+
+        // --- Scrap automatique ---
+        app.MapGet("/api/auto", (int? since) => auto.Status(since ?? 0));
+        app.MapPost("/api/auto/start", (AutoReq req) => auto.Start(req));
+        app.MapPost("/api/auto/stop", () => auto.StopNow());
 
         app.MapPost("/api/custom-url", async (UrlReq req) => new { key = await cache.AddUrl(req.Url) });
 
         app.MapPost("/api/custom-video", async (HttpRequest req) =>
             new { key = await cache.AddVideoSource(req.Body, 2L * 1024 * 1024 * 1024) });
 
-        app.MapGet("/api/videos/archive", async (string query) => await archive.Videos(query));
+        app.MapGet("/api/videos/archive", async (string query) => await results.Get("archive|" + query.Trim(), () => archive.Videos(query)));
         app.MapGet("/api/videos/library", (string query) => videoLibrary.Find(query));
 
         app.MapGet("/api/cache", () => cache.Usage());
@@ -389,6 +403,8 @@ internal static class WebApi
         {
             cache.Clear();
             videoLibrary.Clear();
+            results.Clear();
+            libretro.ClearIndexes();
             return cache.Usage();
         });
 
@@ -425,10 +441,10 @@ internal static class WebApi
         });
 
         app.MapPost("/api/apply", async (ApplyReq req) =>
-            new { written = await library.Apply(req.Profile, req.System, req.Game, req.Selections ?? [], req.Desc, req.ReleaseDate) });
+            new { game = await library.Apply(req.Profile, req.System, req.Game, req.Selections ?? [], req.Desc, req.ReleaseDate) });
 
         app.MapGet("/api/info/steam", async (string id) => await steam.Info(id));
-        app.MapGet("/api/info/wiki", async (string query) => await wikipedia.Search(query));
+        app.MapGet("/api/info/wiki", async (string query) => await results.Get($"wiki|{query.Trim()}|{Tr.Lang}", () => wikipedia.Search(query)));
 
         app.MapPost("/api/rename", (RenameReq req) =>
             library.Rename(req.Profile, req.System, req.Game, req.NewName));

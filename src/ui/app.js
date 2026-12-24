@@ -5,7 +5,7 @@ const ROLES = [
   { id: 'marquee', label: t('Logo') },
   { id: 'video', label: t('Vidéo') },
 ];
-const TIER_LABELS = { 1: ' · 4:3 / 3:2', 2: ' · 16:9', 3: ' · ' + t('très large'), 4: '' };
+
 const RATIO_NAMES = [[4 / 3, '4:3'], [3 / 2, '3:2'], [16 / 10, '16:10'], [16 / 9, '16:9']];
 
 /** Classe une image par format : 1 = 4:3 ou 3:2 (écrans rétro 8:7 compris), 2 = 16:9, 3 = très large, 4 = le reste. */
@@ -33,7 +33,28 @@ const S = {
   state: null, profileId: null, systems: [], system: null, games: [], game: null,
   role: 'image', pending: {}, matches: [], selected: new Set(), media: new Map(),
   custom: [], kind: 'role', searchSeq: 0, busy: false, version: Date.now(),
+  loading: 0, limit: 12, style: 'screenshot', infoFor: null,
 };
+
+// Nombre de propositions affichées d'un coup : les premières sont presque toujours les bonnes.
+const PAGE = 12;
+
+/** Type d'image préféré : mis en premier dans les propositions, et choisi en priorité par le scrap automatique. */
+const IMAGE_STYLES = [
+  { id: 'screenshot', label: 'Capture du jeu', hint: 'Prise pendant une partie', match: (c) => c.kind === 'Capture' },
+  { id: 'title', label: 'Écran titre', hint: 'Le premier écran du jeu', match: (c) => c.kind === 'Écran titre' },
+  { id: 'boxart', label: 'Pochette', hint: 'La boîte du jeu', match: (c) => c.kind === 'Jaquette' || (c.kind === 'Grille' && c.role === 'thumbnail') },
+  { id: 'artwork', label: 'Illustration', hint: 'Un visuel officiel du jeu', match: (c) => c.role === 'image' && ['Grille', 'Bannière', 'Hero'].includes(c.kind) },
+];
+try { S.style = localStorage.getItem('imageStyle') ?? S.style; } catch { /* stockage indisponible */ }
+if (!IMAGE_STYLES.some((s) => s.id === S.style)) S.style = 'screenshot';
+
+function setImageStyle(id) {
+  S.style = id;
+  S.limit = PAGE;
+  try { localStorage.setItem('imageStyle', id); } catch { /* stockage indisponible */ }
+  $('imageStyle').value = id;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -235,8 +256,7 @@ async function loadGames(keepPath) {
   const box = $('games');
   if (!keepPath) {
     seen.games.clear();
-    const slow = S.system.id.toLowerCase() === 'ports' ? ' ' + t('La recherche des scripts peut prendre une minute.') : '';
-    box.replaceChildren(h('div', { class: 'loading' }, t('Chargement…') + slow));
+    box.replaceChildren(h('div', { class: 'loading' }, t('Chargement…')));
   }
   try {
     S.games = await api('/api/games?' + q({ profile: S.profileId, system: S.system.id }));
@@ -258,38 +278,74 @@ const STATUS_ICONS = [
   { id: 'desc', label: 'Description', svg: '<path d="M3 4h10M3 7h10M3 10h7M3 13h5"/>' },
 ];
 
-function statusIcons(game) {
-  const box = h('span', { class: 'status-icons' });
-  for (const icon of STATUS_ICONS) {
-    const present = icon.id === 'desc' ? !!game.desc?.trim() : !!game.images[icon.id];
-    const span = h('span', { class: `si si-${icon.id}${present ? ' on' : ''}`, title: colon(t(icon.label), present ? t('présent') : t('manquant')) });
+const iconModels = new Map();
+
+/** Une icône d'état ; dessinée une fois par sorte, puis copiée (la liste peut compter des milliers de jeux). */
+function statusIcon(id, present) {
+  const key = id + present;
+  if (!iconModels.has(key)) {
+    const icon = STATUS_ICONS.find((i) => i.id === id);
+    const span = h('span', { class: `si si-${id}${present ? ' on' : ''}`, title: colon(t(icon.label), present ? t('présent') : t('manquant')) });
     span.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${icon.svg}</svg>`;
-    box.append(span);
+    iconModels.set(key, span);
   }
-  return box;
+  return iconModels.get(key).cloneNode(true);
 }
 
-function renderGames() {
+const statusIcons = (game) => h('span', { class: 'status-icons' },
+  ...STATUS_ICONS.map((icon) => statusIcon(icon.id, icon.id === 'desc' ? !!game.desc?.trim() : !!game.images[icon.id])));
+
+const gameRows = new Map();   // ligne affichée de chaque jeu, pour n'en mettre à jour qu'une
+
+function gameRow(game) {
+  const row = h('button', {
+    class: 'item' + (S.game && game.path === S.game.path ? ' active' : '') + (game.hidden ? ' masked' : '') + appear('games', game.path),
+    title: game.path,
+    onclick: () => selectGame(S.games.find((g) => g.path === game.path) ?? game),
+  },
+    h('span', { class: 'name' }, game.name, game.folder ? h('small', {}, game.folder) : null),
+    statusIcons(game),
+  );
+  gameRows.set(game.path, row);
+  return row;
+}
+
+function refreshRow(game) {
+  const old = gameRows.get(game.path);
+  if (old?.isConnected) old.replaceWith(gameRow(game));
+}
+
+function markActiveRow() {
+  document.querySelectorAll('#games .item.active').forEach((row) => row.classList.remove('active'));
+  if (S.game) gameRows.get(S.game.path)?.classList.add('active');
+}
+
+/** Jeux affichés dans la liste, une fois les filtres appliqués. */
+function visibleGames() {
   const needle = $('filter').value.trim().toLowerCase();
   const onlyMissing = $('missing').checked;
   const showHidden = $('showHidden').checked;
+  return S.games.filter((g) => (showHidden || !g.hidden) &&
+    (!needle || g.name.toLowerCase().includes(needle) || g.file.toLowerCase().includes(needle)) &&
+    (!onlyMissing || isIncomplete(g)));
+}
 
+/** Les scripts rangés dans les sous-dossiers des ports ne sont pas des jeux : le scrap automatique les ignore. */
+const countsAsGame = (g) => !g.hidden && !(S.system?.id.toLowerCase() === 'ports' && g.folder);
+
+function renderGames() {
   const scripts = S.games.filter((g) => g.folder && !g.hidden);
   $('hideScripts').hidden = scripts.length === 0;
   $('hideScripts').textContent = t('Masquer les scripts des sous-dossiers ({n})', { n: scripts.length });
 
-  const visible = S.games.filter((g) => (showHidden || !g.hidden) &&
-    (!needle || g.name.toLowerCase().includes(needle) || g.file.toLowerCase().includes(needle)) &&
-    (!onlyMissing || ROLES.slice(0, 2).some((r) => !g.images[r.id])));
+  gameRows.clear();
+  $('games').replaceChildren(...visibleGames().map(gameRow));
+  renderAutoCount();
+}
 
-  $('games').replaceChildren(...visible.map((game) => h('button', {
-    class: 'item' + (S.game && game.path === S.game.path ? ' active' : '') + (game.hidden ? ' masked' : '') + appear('games', game.path),
-    title: game.path,
-    onclick: () => selectGame(game),
-  },
-    h('span', { class: 'name' }, game.name, game.folder ? h('small', {}, game.folder) : null),
-    statusIcons(game),
-  )));
+function renderAutoCount() {
+  const n = S.games.filter((g) => countsAsGame(g) && isIncomplete(g)).length;
+  $('autoCount').textContent = n ? t('{n} jeu(x) incomplet(s)', { n }) : t('rien ne manque ici');
 }
 
 /* --- Jeu sélectionné --- */
@@ -377,9 +433,7 @@ function clearGame() {
   updateSaveBar();
 }
 
-function searchTerm(game) {
-  return game.name.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/[_]+/g, ' ').trim();
-}
+
 
 function selectGame(game) {
   if (S.game?.path === game.path || !confirmDiscard()) return;
@@ -393,9 +447,9 @@ function selectGame(game) {
   replayAnimation($('game'), 'enter');
   renderHeader();
   renderSlots();
-  renderGames();
+  markActiveRow();
   fillInfo();
-  $('query').value = searchTerm(game);
+  $('query').value = game.search;
   $('lrSystem').value = S.system.libretro ?? '';
   $('customUrl').value = '';
   runSearch();
@@ -485,6 +539,7 @@ function appear(kind, key) {
 }
 
 function selectRole(role) {
+  if (S.role !== role) S.limit = PAGE;
   S.role = role;
   if (S.kind !== 'all') S.kind = 'role';
   $('videoPanel').hidden = role !== 'video' || !S.videoSource;
@@ -603,75 +658,111 @@ function updateSaveBar() {
 
 /* --- Recherche --- */
 
+const GOOD_MATCH = 0.66;      // même seuil que NameMatch.Accept côté serveur
+const MATCHES_SHOWN = 6;
+const sourceRank = (source) => Object.keys(SOURCE_NAMES).indexOf(source);
+const addNotice = (text) => $('notices').append(h('div', { class: 'notice' }, text));
+
+/** Chaque source affiche ses images dès qu'elle répond, sans attendre les autres. */
 async function runSearch() {
   const query = $('query').value.trim();
   if (!query || !S.game) return;
   const seq = ++S.searchSeq;
   const system = $('lrSystem').value;
-  const sources = [...document.querySelectorAll('[data-source]:checked')].map((c) => c.dataset.source);
+  const sources = [...document.querySelectorAll('[data-source]:checked')].map((c) => c.dataset.source)
+    .filter((source) => source !== 'libretro' || system);
 
   S.matches = [];
   S.selected.clear();
   S.media.clear();
+  S.limit = PAGE;
+  S.loading = sources.length;
+  S.allMatches = false;
+  S.infoFor = null;
   seen.chips.clear();
   seen.cards.clear();
   S.archive = null;
   $('notices').replaceChildren();
+  $('infoSummary').textContent = t('Propositions de description');
+  $('infoSuggestions').replaceChildren();
   renderMatches();
-  $('candidates').replaceChildren(h('div', { class: 'loading' }, t('Recherche…')));
+  renderCandidates();
 
-  const notices = [];
-  await Promise.all(sources.map(async (source) => {
-    if (source === 'libretro' && !system) return;
+  await Promise.all([...sources.map(async (source) => {
     try {
       const hits = await api('/api/search', { json: { source, query, system } });
       if (seq !== S.searchSeq) return;
       S.matches.push(...hits);
-      if (hits[0]) S.selected.add(matchId(hits[0]));
+      S.matches.sort((a, b) => b.score - a.score || sourceRank(a.source) - sourceRank(b.source));
+      // Présélectionné seulement si le nom correspond vraiment : « Pokémon Rouge » n'est pas « Pokémon Émeraude ».
+      const best = hits[0]?.score >= GOOD_MATCH ? hits[0] : null;
+      if (best) S.selected.add(matchId(best));
+      renderMatches();
+      if (best) await loadMedia(best, seq);
     } catch (error) {
-      notices.push(colon(sourceName(source), error.message));
+      if (seq === S.searchSeq) addNotice(colon(sourceName(source), error.message));
+    } finally {
+      if (seq === S.searchSeq) { S.loading--; renderCandidates(); }
     }
-  }));
+  }), S.role === 'video' ? loadArchiveVideos() : null]);
   if (seq !== S.searchSeq) return;
+  // Aucun nom assez proche : on montre quand même le premier résultat, à l'utilisateur de juger.
+  if (!S.selected.size && S.matches.length) await toggleMatch(S.matches[0]);
+  if (seq === S.searchSeq) ensureInfo();
+}
 
-  $('notices').replaceChildren(...notices.map((text) => h('div', { class: 'notice' }, text)));
-  S.matches.sort((a, b) => Object.keys(SOURCE_NAMES).indexOf(a.source) - Object.keys(SOURCE_NAMES).indexOf(b.source));
-  renderMatches();
-  await Promise.all([loadSelectedMedia(seq), loadInfoSuggestions(seq, query), S.role === 'video' ? loadArchiveVideos() : null]);
+/** Les descriptions ne sont cherchées que si leur bloc est ouvert. */
+function ensureInfo() {
+  if (!S.game || !$('infoBox').open || S.loading > 0 || S.infoFor === S.searchSeq) return;
+  const query = $('query').value.trim();
+  if (!query) return;
+  S.infoFor = S.searchSeq;
+  loadInfoSuggestions(S.searchSeq, query);
 }
 
 const matchId = (m) => `${m.source}:${m.id}`;
 
+/** Ajoute ou retire les images d'un des jeux trouvés. */
+async function toggleMatch(match) {
+  const id = matchId(match);
+  const seq = S.searchSeq;
+  if (S.selected.has(id)) S.selected.delete(id); else S.selected.add(id);
+  S.limit = PAGE;
+  renderMatches();
+  if (S.selected.has(id) && !S.media.has(id)) {
+    S.loading++;
+    renderCandidates();
+    await loadMedia(match, seq);
+    if (seq === S.searchSeq) S.loading--;
+  }
+  if (seq === S.searchSeq) renderCandidates();
+}
+
 function renderMatches() {
-  $('matches').replaceChildren(...S.matches.map((match) => {
+  // Les plus proches seulement, plus ceux qui sont cochés ; le reste se déplie à la demande.
+  const shown = S.matches.filter((m, i) => S.allMatches || i < MATCHES_SHOWN || S.selected.has(matchId(m)));
+  const chips = shown.map((match) => {
     const id = matchId(match);
     return h('button', {
       class: 'chip' + (S.selected.has(id) ? ' on' : '') + appear('chips', id),
       type: 'button',
-      onclick: async () => {
-        if (S.selected.has(id)) S.selected.delete(id); else S.selected.add(id);
-        renderMatches();
-        await loadSelectedMedia(S.searchSeq);
-      },
+      onclick: () => toggleMatch(match),
     }, match.name, h('small', {}, [sourceName(match.source), match.detail !== sourceName(match.source) ? match.detail : ''].filter(Boolean).join(' · ')));
-  }));
+  });
+  const rest = S.matches.length - shown.length;
+  if (rest > 0) chips.push(h('button', { class: 'chip chip-more', type: 'button', onclick: () => { S.allMatches = true; renderMatches(); } }, t('+ {n} autres jeux', { n: rest })));
+  $('matches').replaceChildren(...chips);
 }
 
-async function loadSelectedMedia(seq) {
-  const missing = S.matches.filter((m) => S.selected.has(matchId(m)) && !S.media.has(matchId(m)));
-  if (missing.length) renderCandidates(true);
-  await Promise.all(missing.map(async (match) => {
-    try {
-      const list = await api('/api/media?' + q({ source: match.source, id: match.id }));
-      if (seq === S.searchSeq) S.media.set(matchId(match), list);
-    } catch (error) {
-      if (seq === S.searchSeq) {
-        S.media.set(matchId(match), []);
-        $('notices').append(h('div', { class: 'notice' }, colon(sourceName(match.source), error.message)));
-      }
-    }
-  }));
-  if (seq === S.searchSeq) renderCandidates();
+async function loadMedia(match, seq) {
+  try {
+    const list = await api('/api/media?' + q({ source: match.source, id: match.id }));
+    if (seq === S.searchSeq) S.media.set(matchId(match), list);
+  } catch (error) {
+    if (seq !== S.searchSeq) return;
+    S.media.set(matchId(match), []);
+    addNotice(colon(sourceName(match.source), error.message));
+  }
 }
 
 function allCandidates() {
@@ -679,7 +770,37 @@ function allCandidates() {
   return [...(S.libraryVideos ?? []), ...S.custom, ...fromSearch, ...(S.archive?.items ?? [])];
 }
 
-function renderCandidates(loading = false) {
+/** Mélange les groupes en gardant l'ordre de chacun : la première page montre le meilleur de chaque source. */
+function interleave(list, groupOf) {
+  const groups = new Map();
+  for (const item of list) {
+    const key = groupOf(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const result = [];
+  for (let i = 0; result.length < list.length; i++) for (const group of groups.values()) if (i < group.length) result.push(group[i]);
+  return result;
+}
+
+/** Propositions de l'onglet ouvert, les plus intéressantes d'abord. */
+function orderedCandidates(all) {
+  const custom = all.filter((c) => c.source === 'custom');
+  const found = all.filter((c) => c.source !== 'custom');
+  if (S.kind === 'all') return [...custom, ...interleave(found, (c) => c.source + c.kind)];
+  if (S.kind !== 'role') return [...custom, ...found.filter((c) => c.kind === S.kind)];
+  if (S.role === 'video') return all;
+  if (S.role !== 'image') return [...custom, ...interleave(found.filter((c) => c.role === S.role), (c) => c.source)];
+
+  // Image : le type préféré d'abord, puis les autres images dans le meilleur format disponible (4:3 avant 16:9).
+  const { match } = IMAGE_STYLES.find((s) => s.id === S.style);
+  const preferred = found.filter(match).sort((a, b) => imageTier(a) - imageTier(b));
+  const others = found.filter((c) => c.role === 'image' && !match(c));
+  const tier = Math.min(...others.map(imageTier));
+  return [...custom, ...interleave(preferred, (c) => c.source), ...interleave(others.filter((c) => imageTier(c) === tier), (c) => c.source)];
+}
+
+function renderCandidates() {
   if (!S.game) return;
   // Les vidéos n'apparaissent que dans la case Vidéo, et inversement.
   const videoRole = S.role === 'video';
@@ -687,21 +808,19 @@ function renderCandidates(loading = false) {
   const kinds = [...new Set(all.filter((c) => c.source !== 'custom').map((c) => c.kind))];
   if (S.kind !== 'role' && S.kind !== 'all' && !kinds.includes(S.kind)) S.kind = 'role';
 
-  // Dans Image, seul le meilleur format disponible est proposé.
-  const forRole = all.filter((c) => c.role === S.role);
-  const tier = S.role === 'image' && forRole.length ? Math.min(...forRole.map(imageTier)) : null;
-  const matchesRole = (c) => c.role === S.role && (tier === null || imageTier(c) === tier);
-
-  const roleLabel = t('Pour : {role}', { role: ROLES.find((r) => r.id === S.role).label }) + (tier ? TIER_LABELS[tier] : '');
-  const tabs = [['role', roleLabel], ['all', t('Tout')], ...kinds.map((k) => [k, t(k)])];
+  const tabs = [['role', t('Pour : {role}', { role: ROLES.find((r) => r.id === S.role).label })], ['all', t('Tout')], ...kinds.map((k) => [k, t(k)])];
   $('kinds').replaceChildren(...tabs.map(([id, label]) => h('button', {
     class: S.kind === id ? 'on' : '', type: 'button',
-    onclick: () => { S.kind = id; renderCandidates(); },
+    onclick: () => { S.kind = id; S.limit = PAGE; renderCandidates(); },
   }, label)));
+  $('styleRow').hidden = S.role !== 'image' || S.kind !== 'role';
 
-  const shown = all.filter((c) => c.source === 'custom' || S.kind === 'all' || (S.kind === 'role' ? matchesRole(c) : c.kind === S.kind));
+  const shown = orderedCandidates(all);
+  const rest = shown.length - S.limit;
+  $('moreCandidates').hidden = rest <= 0;
+  if (rest > 0) $('moreCandidates').textContent = t('Afficher {n} de plus (encore {rest})', { n: Math.min(PAGE, rest), rest });
   const grid = $('candidates');
-  if ((loading || (videoRole && S.archive?.loading)) && !shown.length) {
+  if ((S.loading > 0 || (videoRole && S.archive?.loading)) && !shown.length) {
     grid.replaceChildren(h('div', { class: 'loading' }, videoRole ? t('Recherche de vidéos (Steam, Archive.org)…') : t('Chargement des images…')));
     return;
   }
@@ -713,7 +832,7 @@ function renderCandidates(loading = false) {
       : t('Rien trouvé. Essaie un autre nom, en anglais par exemple, ou Google Images.')));
     return;
   }
-  grid.replaceChildren(...shown.map(candidateCard));
+  grid.replaceChildren(...shown.slice(0, S.limit).map(candidateCard));
 }
 
 function candidateCard(candidate, index = 0) {
@@ -780,31 +899,57 @@ async function uploadBlob(blob) {
 
 /* --- Enregistrement, renommage --- */
 
-async function save() {
+/** Remplace un jeu par sa version à jour, sans relire tout le système sur la console. */
+function replaceGame(game) {
+  const index = S.games.findIndex((g) => g.path === game.path);
+  if (index >= 0) S.games[index] = game; else S.games.push(game);
+}
+
+const isIncomplete = (game) => !game.images.image || !game.images.marquee;
+
+/** Prochain jeu affiché à qui il manque une image ou un logo, en repartant du début de la liste si besoin. */
+function nextIncomplete(path) {
+  const list = visibleGames();
+  const from = list.findIndex((g) => g.path === path);
+  return [...list.slice(from + 1), ...list.slice(0, Math.max(0, from))].find((g) => isIncomplete(g) && g.path !== path);
+}
+
+async function save(thenNext = false) {
   const selections = Object.fromEntries(Object.entries(S.pending).map(([role, p]) => [role, p.key]));
   const desc = descChanged() ? $('desc').value : null;
   const releaseDate = dateChanged() ? $('date').value : null;
   const button = $('save');
-  button.disabled = true;
+  button.disabled = $('saveNext').disabled = true;
   button.textContent = t('Envoi…');
   try {
     const path = S.game.path;
-    await api('/api/apply', { json: { profile: S.profileId, system: S.system.id, game: path, selections, desc, releaseDate } });
+    const { game } = await api('/api/apply', { json: { profile: S.profileId, system: S.system.id, game: path, selections, desc, releaseDate } });
     S.pending = {};
     S.version = Date.now();
-    updateSaveBar();
-    await loadGames(path);
-    renderCandidates();
+    const next = thenNext ? nextIncomplete(path) : null;   // avant la mise à jour : le filtre pourrait masquer ce jeu
+    replaceGame(game);
+    if (S.game?.path === path) S.game = game;
+    refreshRow(game);
+    renderAutoCount();
+    fillInfo();
     toast(profile().mode === 'ssh'
       ? t('Enregistré. Utilise « Recharger la console » pour voir le résultat.')
       : t('Enregistré sur la carte SD.'));
+    if (next) { selectGame(S.games.find((g) => g.path === next.path)); showSelected(); return; }
+    if (thenNext) toast(t('Enregistré. Tous les jeux de la liste ont une image et un logo.'));
+    renderHeader();
+    renderSlots();
+    renderCandidates();
   } catch (error) {
     toast(error.message, true);
   } finally {
-    button.disabled = false;
+    button.disabled = $('saveNext').disabled = false;
     button.textContent = t('Enregistrer sur la console');
   }
 }
+
+/** Amène le jeu sélectionné dans la partie visible de la liste. */
+const showSelected = () => document.querySelector('#games .item.active')?.scrollIntoView({ block: 'nearest' });
 
 async function rename(newName) {
   try {
@@ -969,7 +1114,13 @@ $('cancel').addEventListener('click', () => { S.pending = {}; fillInfo(); afterP
 $('desc').addEventListener('input', onInfoInput);
 $('date').addEventListener('input', onInfoInput);
 $('clearDate').addEventListener('click', () => { $('date').value = ''; onInfoInput(); });
-$('save').addEventListener('click', save);
+$('save').addEventListener('click', () => save());
+$('saveNext').addEventListener('click', () => save(true));
+$('infoBox').addEventListener('toggle', ensureInfo);
+$('moreCandidates').addEventListener('click', () => { S.limit += PAGE; renderCandidates(); });
+$('imageStyle').replaceChildren(...IMAGE_STYLES.map((s) => h('option', { value: s.id }, t(s.label))));
+$('imageStyle').value = S.style;
+$('imageStyle').addEventListener('change', (e) => { setImageStyle(e.target.value); renderCandidates(); });
 
 $('google').addEventListener('click', () => withFeedback(async () => {
   await api('/api/google', { json: { query: `${$('query').value} game logo artwork` } });
@@ -1580,6 +1731,7 @@ async function fxUpload(files) {
   });
   $('filesClose').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
+    if (FX.changed) S.version = Date.now();   // les images de la console ont pu changer
     if (FX.changed && S.system && FX.profile === S.profileId) loadGames(S.game?.path);
     FX.changed = false;
   });
@@ -1640,11 +1792,11 @@ async function loadFfmpeg() {
 function renderFfmpeg() {
   const s = ffmpegState;
   const busy = s && ['download', 'verify', 'extract'].includes(s.install.step);
-  for (const [id, inVideo] of [['ffmpegVideoBox', true], ['ffmpegSettingsBox', false]]) {
+  for (const [id, inVideo] of [['ffmpegVideoBox', true], ['ffmpegAutoBox', true], ['ffmpegSettingsBox', false]]) {
     const box = $(id);
     if (!s) { box.hidden = true; continue; }
     // Dans le panneau vidéo, l'encart ne sert que s'il manque quelque chose.
-    box.hidden = inVideo && s.found && !busy;
+    box.hidden = (inVideo && s.found && !busy) || (id === 'ffmpegAutoBox' && !AUTO.media.video);
     const parts = [];
     if (busy) {
       const { step, done, total } = s.install;
@@ -1679,6 +1831,7 @@ async function installFfmpeg() {
     if (!s || !['download', 'verify', 'extract'].includes(s.install.step)) {
       clearInterval(ffmpegPoll);
       if (s?.found) toast(t('FFmpeg est installé : tu peux préparer des vidéos.'));
+      if (!$('autoForm').hidden) renderAutoForm();
     }
   }, 700);
 }

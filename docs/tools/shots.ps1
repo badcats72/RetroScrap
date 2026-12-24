@@ -1,10 +1,10 @@
-param([string]$Lang, [string]$OutDir, [string[]]$Shots, [int]$Port = 5880, [string]$Token = 'demo', [double]$Scale = 1.5)
+param([string]$Lang, [string]$OutDir, [string[]]$Shots, [int]$Port = 5880, [string]$Token = 'demo', [double]$Scale = 1.5, [int]$DebugPort = 9333)
 # Captures d'écran de RetroScrap par Edge sans fenêtre, piloté par le protocole DevTools.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-$profileDir = Join-Path $here "edge-profile-$Lang"
-$debugPort = 9333
+# Un port différent par lancement permet de faire deux séries en même temps.
+$profileDir = Join-Path $here "edge-profile-$Lang-$DebugPort"
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
 $proc = Start-Process $edge -PassThru -ArgumentList @('--headless=new', "--remote-debugging-port=$debugPort", "--user-data-dir=`"$profileDir`"",

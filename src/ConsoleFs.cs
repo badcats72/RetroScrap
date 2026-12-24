@@ -16,7 +16,11 @@ public interface IConsoleFs : IDisposable
     List<FsEntry> List(string rel);
 
     /// <summary>Cherche récursivement les fichiers ayant ces extensions ; chemins renvoyés relatifs à <paramref name="rel"/>.</summary>
-    List<string> FindFiles(string rel, IReadOnlyCollection<string> extensions);
+    /// <remarks>
+    /// <paramref name="extensions"/> null = tous les fichiers. La profondeur est limitée : parcourir les dossiers de données
+    /// des ports (des milliers) prenait une demi-minute sur une carte SD, pour ne rien trouver de plus.
+    /// </remarks>
+    List<string> FindFiles(string rel, IReadOnlyCollection<string>? extensions, int maxDepth);
 
     bool Exists(string rel);
 
@@ -99,12 +103,13 @@ public sealed class LocalFs(string root) : IConsoleFs
             .ToList();
     }
 
-    public List<string> FindFiles(string rel, IReadOnlyCollection<string> extensions)
+    public List<string> FindFiles(string rel, IReadOnlyCollection<string>? extensions, int maxDepth)
     {
         var start = Full(rel);
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        // MaxRecursionDepth compte les sous-dossiers : 0 = le dossier lui-même.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = maxDepth - 1, IgnoreInaccessible = true, AttributesToSkip = 0 };
         return Directory.EnumerateFiles(start, "*", options)
-            .Where(f => extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+            .Where(f => extensions is null || extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
             .Select(f => Path.GetRelativePath(start, f).Replace(Path.DirectorySeparatorChar, '/'))
             .ToList();
     }
@@ -213,17 +218,17 @@ public sealed class SshFs : IConsoleFs
     private readonly SftpClient _sftp;
     private readonly SshClient _ssh;
     private readonly string _root;
-    private readonly Renci.SshNet.ConnectionInfo _info;
+    private readonly Func<Renci.SshNet.ConnectionInfo> _connection;
     private readonly EventHandler<HostKeyEventArgs> _checkHost;
     private readonly object _uploadGate = new();
     private SftpClient? _upload;
 
-    public SshFs(Profile profile, string password, Action<string> rememberFingerprint, string? root = null)
+    /// <summary>
+    /// Réglages de connexion. Chaque client doit avoir les siens : partagés, deux connexions ouvertes en même temps
+    /// se mélangent pendant l'authentification.
+    /// </summary>
+    private static Renci.SshNet.ConnectionInfo Connection(Profile profile, string password)
     {
-        if (string.IsNullOrWhiteSpace(profile.Host))
-            throw new UserError("Renseigne l'adresse IP de cette console dans les Paramètres.");
-        _root = (root ?? profile.SshRoot).TrimEnd('/');
-
         var methods = new List<AuthenticationMethod>();
         if (profile.KeyFile.Length > 0)
         {
@@ -249,8 +254,15 @@ public sealed class SshFs : IConsoleFs
         if (methods.Count == 0)
             throw new UserError("Indique un mot de passe ou une clé SSH pour cette console dans les Paramètres.");
 
-        var info = new Renci.SshNet.ConnectionInfo(profile.Host, profile.Port, profile.User, methods.ToArray())
+        return new Renci.SshNet.ConnectionInfo(profile.Host, profile.Port, profile.User, methods.ToArray())
         { Timeout = TimeSpan.FromSeconds(10) };
+    }
+
+    public SshFs(Profile profile, string password, Action<string> rememberFingerprint, string? root = null)
+    {
+        if (string.IsNullOrWhiteSpace(profile.Host))
+            throw new UserError("Renseigne l'adresse IP de cette console dans les Paramètres.");
+        _root = (root ?? profile.SshRoot).TrimEnd('/');
 
         var hostRejected = false;
 
@@ -262,17 +274,20 @@ public sealed class SshFs : IConsoleFs
             hostRejected |= !e.CanTrust;
         }
 
-        _sftp = new SftpClient(info) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
-        _ssh = new SshClient(info);
-        _info = info;
+        _sftp = new SftpClient(Connection(profile, password)) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
+        _ssh = new SshClient(Connection(profile, password));
+        _connection = () => Connection(profile, password);
         _checkHost = CheckHost;
         _sftp.HostKeyReceived += CheckHost;
         _ssh.HostKeyReceived += CheckHost;
 
         try
         {
-            _sftp.Connect();
-            _ssh.Connect();
+            // Les deux connexions en même temps : l'ouverture prend moitié moins de temps.
+            var commands = Task.Run(_ssh.Connect);
+            try { _sftp.Connect(); }
+            catch { try { commands.Wait(); } catch (AggregateException) { } throw; }
+            commands.GetAwaiter().GetResult();
         }
         catch (SshAuthenticationException)
         {
@@ -287,7 +302,7 @@ public sealed class SshFs : IConsoleFs
         catch (Exception e) when (e is System.Net.Sockets.SocketException or SshOperationTimeoutException or SshConnectionException)
         {
             Dispose();
-            throw new UserError("Impossible de joindre {0}:{1}. Vérifie que la console est allumée et connectée au Wi-Fi.", profile.Host, profile.Port);
+            throw new UserError("Impossible de joindre {0}:{1}. Vérifie que la console est allumée et connectée au Wi-Fi.", profile.Host, profile.Port) { Code = "unreachable" };
         }
     }
 
@@ -315,13 +330,14 @@ public sealed class SshFs : IConsoleFs
         }
     }
 
-    public List<string> FindFiles(string rel, IReadOnlyCollection<string> extensions)
+    public List<string> FindFiles(string rel, IReadOnlyCollection<string>? extensions, int maxDepth)
     {
         // « find » sur la console évite des milliers d'allers-retours SFTP dans les dossiers de jeux.
         static string Quote(string text) => "'" + text.Replace("'", "'\\''") + "'";
         var start = Full(rel);
-        var names = string.Join(" -o ", extensions.Select(e => "-iname " + Quote("*" + e)));
-        var output = Exec($"find {Quote(start)} -type f \\( {names} \\) 2>/dev/null || true", TimeSpan.FromMinutes(5));
+        var names = extensions is null ? "" : " \\( " + string.Join(" -o ", extensions.Select(e => "-iname " + Quote("*" + e))) + " \\)";
+        // -L : sur certains systèmes, le dossier des jeux est un lien vers une deuxième carte.
+        var output = Exec($"find -L {Quote(start)} -maxdepth {maxDepth} -type f{names} 2>/dev/null || true", TimeSpan.FromMinutes(2));
         return output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Where(line => line.StartsWith(start + "/", StringComparison.Ordinal))
             .Select(line => line[(start.Length + 1)..])
@@ -457,7 +473,7 @@ public sealed class SshFs : IConsoleFs
     {
         if (_upload is not null && _upload.IsConnected) return _upload;
         _upload?.Dispose();
-        _upload = new SftpClient(_info) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
+        _upload = new SftpClient(_connection()) { KeepAliveInterval = TimeSpan.FromSeconds(30) };
         _upload.HostKeyReceived += _checkHost;
         _upload.Connect();
         return _upload;
@@ -549,7 +565,7 @@ public sealed class FsManager(SettingsStore store)
                 if (string.IsNullOrWhiteSpace(profile.LocalRoot))
                     throw new UserError("Choisis le dossier de la carte SD dans les Paramètres.");
                 if (!Directory.Exists(profile.LocalRoot))
-                    throw new UserError("Carte SD introuvable : {0}", profile.LocalRoot);
+                    throw new UserError("Carte SD introuvable : {0}", profile.LocalRoot) { Code = "unreachable" };
                 created = new LocalFs(sd ? SdRoot(profile).Root : profile.LocalRoot);
             }
             else
