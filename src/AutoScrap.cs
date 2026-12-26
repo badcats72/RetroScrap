@@ -81,6 +81,9 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
 
     private static bool Active(Job? job) => job is { Phase: "list" or "run" or "info" };
 
+    /// <summary>Un scrap automatique est en cours.</summary>
+    public bool Running { get { lock (_gate) return Active(_job); } }
+
     public object Status(int since)
     {
         lock (_gate)

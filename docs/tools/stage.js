@@ -61,6 +61,8 @@ window.stage = async function (shot) {
     // État vu par un nouvel utilisateur, qui n'a pas encore FFmpeg.
     ffmpegState = { found: false, path: null, version: null, install: { step: 'idle', done: 0, total: 0, error: '' }, homePage: 'https://www.gyan.dev/ffmpeg/builds/' };
     renderFfmpeg();
+    UP.state = { ...UP.state, available: false, known: true };
+    renderUpdate();
     await wait(300);
   }
   if (shot === 'saves') {

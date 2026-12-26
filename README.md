@@ -22,7 +22,7 @@
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
-> 🎉 **Version 1.0 is here.** Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
+> 🎉 **Version 1.1 is here:** RetroScrap can now update itself. Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
 
 ---
 
@@ -271,6 +271,14 @@ Steam, Wikipedia, Archive.org and the Libretro picture library work without an a
 2. Sign in with your Steam account and copy your key.
 3. Paste it in **SteamGridDB API key**, then click **Test the key**.
 
+### Update RetroScrap
+
+When a new version is out, a green **⬆ Version … available** button appears at the top of the window. Click it, then **Update**: RetroScrap downloads the new version, checks it, then restarts by itself. Your consoles, settings and saves are kept.
+
+You can also look yourself with **⚙ Settings → Tools → Check now**. To stop the automatic check, untick **Check every time RetroScrap opens**. The check only asks GitHub for the latest version number: nothing about your consoles or games is sent.
+
+> Version 1.0 and older don't have this button. Download the [latest version](https://github.com/badcats72/RetroScrap/releases/latest) once and replace the old file.
+
 ### Change the language
 
 **⚙ Settings → 🌐**, top right. RetroScrap speaks English, French, German, Spanish, Portuguese and Italian. Descriptions are also searched in that language.
@@ -294,6 +302,9 @@ RetroScrap's window needs **Microsoft Edge WebView2**, a free Microsoft componen
 
 **“RetroScrap is already open”**
 Only one RetroScrap window can run at a time. Look for it in the taskbar.
+
+**The update doesn't install**
+Your current version is never touched until the new one is ready, so you can keep using it. Try again, or download [the latest version](https://github.com/badcats72/RetroScrap/releases/latest), close RetroScrap and replace the old file. If RetroScrap says it can't replace itself, its folder is probably protected (*Program Files* for example): move `RetroScrap.exe` to a folder of your own, such as *Documents*.
 
 ### Connecting to the console
 
@@ -405,6 +416,7 @@ Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed 
 - Videos are encoded with FFmpeg: H.264, 480 px wide, 30 fps, AAC audio. FFmpeg is not bundled: it is looked for next to the program (`tools\ffmpeg.exe`), in `%LOCALAPPDATA%\RetroScrap\tools` and in the `PATH`, or downloaded on demand from gyan.dev with its SHA-256 checksum verified (`src/Ffmpeg.cs`).
 - Settings are stored in `%APPDATA%\RetroScrap`; passwords and keys are encrypted with Windows DPAPI. Errors are logged to `%LOCALAPPDATA%\RetroScrap\retroscrap.log`.
 - WebView2 is installed on demand with Microsoft's official installer, run only if its Microsoft signature is valid (`src/WebViewRuntime.cs`).
+- Updates (`src/Updater.cs`) come from this repository's GitHub releases. The file's SHA-256 must match the one GitHub publishes. The new program then waits for the old one to close, takes its place in one move and starts it again.
 - Interface texts live in `src/ui/i18n.js` and server messages in `src/Tr.Texts.cs` (French text as the key, then English, German, Spanish, Portuguese, Italian).
 
 ### Building

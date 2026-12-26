@@ -13,7 +13,7 @@ $crops = @(
     @{ From = 'upload.png';   To = 'crop-progress.png'; X = 1440; Y = 1104; W = 576;  H = 146 },
     @{ From = 'settings.png'; To = 'crop-settings.png'; X = 375;  Y = 241;  W = 1290; H = 793 },
     @{ From = 'files.png';    To = 'crop-files.png';    X = 270;  Y = 68;   W = 1500; H = 1140 },
-    @{ From = 'ffmpeg.png';   To = 'crop-ffmpeg.png';   X = 400;  Y = 580;  W = 1240; H = 168 },
+    @{ From = 'ffmpeg.png';   To = 'crop-ffmpeg.png';   X = 400;  Y = 708;  W = 1240; H = 168 },
     @{ From = 'saves.png';    To = 'crop-saves.png';    X = 405;  Y = 128;  W = 1230; H = 1020 }
 )
 

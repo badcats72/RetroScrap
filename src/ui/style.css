@@ -381,6 +381,22 @@ dialog.viewer .actions span { margin-right: auto; align-self: center; font-size:
 .auto-cta:active { transform: scale(.99); }
 .auto-cta span { margin-left: auto; font-size: 12px; color: var(--muted); }
 .auto-pill { border-color: var(--accent); background: var(--accent-soft); border-radius: 20px; padding: 5px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.update-pill { border-color: var(--ok); background: #5fc98b26; }
+.update-pill:hover { background: #5fc98b40; }
+.update-pill .narrow { display: none; }
+@media (max-width: 1300px) {
+  .update-pill .wide { display: none; }
+  .update-pill .narrow { display: inline; }
+  /* Barre du haut : ces deux boutons gardent leur icône, leur texte reste dans la bulle d'aide. */
+  .top > #refresh, .top > #reload { width: 38px; overflow: hidden; text-align: left; text-overflow: clip; word-spacing: 40px; }
+  .console-picker select { min-width: 150px; }
+  .console-picker .status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+#updateDialog { width: 500px; }
+#updateDialog p { margin: 0; }
+#updateDialog .actions { align-items: center; }
+#updateNews { margin-right: auto; }
+#updateBox { justify-content: space-between; }
 .auto-pill.active { animation: auto-pulse 1.8s ease-in-out infinite; }
 @keyframes auto-pulse { 50% { box-shadow: 0 0 0 4px rgba(229, 56, 59, .18); } }
 

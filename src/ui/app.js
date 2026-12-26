@@ -1015,6 +1015,7 @@ function fillSettings() {
   $('sgdbKey').placeholder = s.hasSgdbKey ? '●●●●●●●● ' + t('(enregistrée)') : t('À saisir');
   $('getSgdb').classList.toggle('primary', !s.hasSgdbKey);
   $('maxWidth').value = s.maxImageWidth;
+  $('checkUpdates').checked = s.checkUpdates;
   const target = S.state.profiles.find((p) => p.id === editing) ?? profile() ?? S.state.profiles[0];
   fillProfile(target ?? null);
 }
@@ -1144,7 +1145,7 @@ function updateModeFields() {
 /** Enregistre tout l'écran d'un coup, pour qu'aucun champ saisi ne soit perdu. */
 async function saveAll() {
   S.state = await api('/api/settings', {
-    json: { sgdbKey: $('sgdbKey').value || null, maxImageWidth: Number($('maxWidth').value) || 0 },
+    json: { sgdbKey: $('sgdbKey').value || null, maxImageWidth: Number($('maxWidth').value) || 0, checkUpdates: $('checkUpdates').checked },
   });
   if (editing) {
     S.state = await api('/api/profiles', {
@@ -1268,6 +1269,7 @@ $('openSettings').addEventListener('click', async () => {
   loadCacheInfo();
   loadFfmpeg();
   loadWebview();
+  loadUpdate();
   $('settings').showModal();
   const drives = await api('/api/drives').catch(() => []);
   $('drives').replaceChildren(...drives.map((d) => h('option', { value: d })));
@@ -1342,8 +1344,8 @@ $('testSgdb').addEventListener('click', () => withFeedback(async () => {
     h('option', { value: '' }, t('Libretro : aucun système')),
     ...S.state.libretroSystems.map((name) => h('option', { value: name }, name)),
   );
-  $('appVersion').textContent = S.state.version;
   renderProfiles();
+  startUpdates();
   // Premier lancement : on ouvre directement l'ajout d'une console.
   if (!S.state.profiles.length) $('openSettings').click();
 })().catch((error) => setStatus(error.message, 'bad'));

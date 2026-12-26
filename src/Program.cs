@@ -22,7 +22,7 @@ public sealed record VideoReq(string Key, double Start, double Duration, bool? C
 public sealed record QueryReq(string Query);
 public sealed record ApplyReq(string Profile, string System, string Game, Dictionary<string, string?> Selections, string? Desc, string? ReleaseDate);
 public sealed record RenameReq(string Profile, string System, string Game, string NewName);
-public sealed record SettingsIn(string? SgdbKey, int MaxImageWidth);
+public sealed record SettingsIn(string? SgdbKey, int MaxImageWidth, bool? CheckUpdates);
 public sealed record ProfileIn(string? Id, string Name, string Os, string Mode, string Host, int Port, string User, string? Password, string SshRoot, string LocalRoot, string ReloadCommand, string? KeyFile, string? Shape);
 
 internal static class Program
@@ -38,6 +38,9 @@ internal static class Program
             if (!SshLink.IsLost(e.Exception.Flatten())) Log.Error("Tâche en arrière-plan", e.Exception);
             e.SetObserved();
         };
+
+        // Nouvelle version tout juste téléchargée : elle prend la place de l'ancienne, puis la relance.
+        if (Arg(args, "--install-over") is { } target) return Updater.InstallOver(target, Arg(args, "--wait"), Arg(args, "--lang"));
 
         // Une seule fenêtre à la fois : deux copies se disputeraient les réglages et le cache.
         using var single = new Mutex(true, serveOnly ? "RetroScrap-serve-" + Arg(args, "--port") : "RetroScrap-single-instance", out var first);
@@ -60,6 +63,8 @@ internal static class Program
             return 0;
         }
 
+        Updater.JustUpdated = args.Contains("--updated");
+        _ = Task.Run(Updater.CleanUp);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.ThreadException += (_, e) =>
@@ -111,6 +116,7 @@ internal sealed class MainWindow : Form
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
         Load += async (_, _) => await ShowApp();
+        Updater.CloseWindow = () => BeginInvoke(Close);
     }
 
     private static void Open(string address) =>
@@ -227,7 +233,7 @@ internal static class WebApi
     private static readonly string[] Harmless =
     [
         "/api/search", "/api/google", "/api/connect", "/api/test", "/api/log", "/api/ffmpeg", "/api/video", "/api/custom", "/api/profiles",
-        "/api/scan", "/api/setup", "/api/webview", "/api/upload/check", "/api/files/check", "/api/delete/preview", "/api/saves/plan", "/api/saves/export", "/api/saves/stage", "/api/saves/discard",
+        "/api/scan", "/api/setup", "/api/webview", "/api/update", "/api/upload/check", "/api/files/check", "/api/delete/preview", "/api/saves/plan", "/api/saves/export", "/api/saves/stage", "/api/saves/discard",
     ];
 
     private static bool Writes(HttpRequest request) => !HttpMethods.IsGet(request.Method)
@@ -370,6 +376,7 @@ internal static class WebApi
             ("/shapes.js", "shapes.js", "text/javascript; charset=utf-8"),
             ("/auto.js", "auto.js", "text/javascript; charset=utf-8"),
             ("/saves.js", "saves.js", "text/javascript; charset=utf-8"),
+            ("/update.js", "update.js", "text/javascript; charset=utf-8"),
             ("/i18n.js", "i18n.js", "text/javascript; charset=utf-8"),
             ("/style.css", "style.css", "text/css; charset=utf-8"),
             ("/logo.png", "logo.png", "image/png"),
@@ -389,6 +396,7 @@ internal static class WebApi
                 {
                     hasSgdbKey = s.SgdbKeyEnc.Length > 0,
                     s.MaxImageWidth,
+                    s.CheckUpdates,
                 },
                 version = AppInfo.Version,
                 logPath = Log.FilePath,
@@ -422,6 +430,12 @@ internal static class WebApi
         app.MapPost("/api/ffmpeg/install", () => { Ffmpeg.StartInstall(http); return Ffmpeg.Status(); });
         app.MapPost("/api/ffmpeg/recheck", () => { Ffmpeg.Refresh(); return Ffmpeg.Status(); });
 
+        // Mises à jour de RetroScrap
+        app.MapGet("/api/update", () => { var status = Updater.Status(); Updater.JustUpdated = false; return status; });
+        app.MapPost("/api/update/check", () => Updater.Check(http));
+        app.MapPost("/api/update/download", () => { Updater.StartDownload(http); return Updater.Status(); });
+        app.MapPost("/api/update/restart", async () => { await Task.Run(() => Updater.Restart(Writing > 0 || auto.Running)); return Updater.Status(); });
+
         // Ouvre le dossier du journal dans l'Explorateur, pour joindre le fichier à un signalement.
         app.MapPost("/api/log/open", () =>
         {
@@ -433,6 +447,7 @@ internal static class WebApi
         {
             var s = store.Current;
             s.MaxImageWidth = Math.Clamp(input.MaxImageWidth, 0, 4096);
+            s.CheckUpdates = input.CheckUpdates ?? s.CheckUpdates;
             if (input.SgdbKey is { Length: > 0 }) s.SgdbKeyEnc = SettingsStore.Protect(input.SgdbKey.Trim());
             store.Save();
             return State();

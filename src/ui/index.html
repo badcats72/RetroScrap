@@ -16,6 +16,7 @@
     </div>
     <button id="refresh" class="ghost" title="Relire la liste des systèmes et des jeux">↻ Actualiser</button>
     <div class="spacer"></div>
+    <button id="updatePill" class="auto-pill update-pill" hidden></button>
     <button id="autoPill" class="auto-pill" hidden title="Voir l'avancement du scrap automatique"></button>
     <button id="openFiles" class="ghost" title="Parcourir, ajouter, renommer ou supprimer les fichiers de la console">📁 Fichiers</button>
     <button id="reload" class="ghost" title="Demande à la console de relire ses listes de jeux">⟳ Recharger la console</button>
@@ -470,6 +471,13 @@
 
       <div class="pane" data-pane="tools" hidden>
         <div class="stack">
+          <div class="ffmpeg-settings">
+            <b>Mises à jour de RetroScrap</b>
+            <div class="ffmpeg-box">
+              <div id="updateBox" class="row"></div>
+              <label class="check"><input id="checkUpdates" type="checkbox"> Vérifier à chaque ouverture</label>
+            </div>
+          </div>
           <p class="muted">RetroScrap fonctionne sur un PC neuf : .NET, Visual C++ et DirectX ne sont pas nécessaires. Seuls ces deux outils gratuits peuvent manquer.</p>
           <div class="ffmpeg-settings">
             <b>Affichage de l'application (Microsoft WebView2)</b>
@@ -480,7 +488,6 @@
             <div id="ffmpegSettingsBox" class="ffmpeg-box"></div>
           </div>
           <div class="about row">
-            <span class="muted">RetroScrap <span id="appVersion"></span></span>
             <div class="spacer"></div>
             <button type="button" id="openLog" class="ghost small" title="Ouvre le dossier du journal des erreurs, à joindre si tu signales un problème">Journal des erreurs</button>
           </div>
@@ -494,11 +501,27 @@
     </form>
   </dialog>
 
+  <!-- Après les Paramètres : cette fenêtre peut s'ouvrir par-dessus. -->
+  <dialog id="updateDialog">
+    <form method="dialog">
+      <h2>Nouvelle version de RetroScrap</h2>
+      <p id="updateText"></p>
+      <p id="updateNote" class="muted">RetroScrap redémarre tout seul à la fin. Tes consoles, tes réglages et tes sauvegardes sont gardés.</p>
+      <div id="updateState" class="ffmpeg-box" aria-live="polite"></div>
+      <div class="actions">
+        <a id="updateNews" class="muted" target="_blank" rel="noopener">Voir les nouveautés</a>
+        <button value="cancel" class="ghost" id="updateLater">Plus tard</button>
+        <button type="button" class="primary" id="updateGo"></button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
   <script src="/shapes.js"></script>
   <script src="/setup.js"></script>
   <script src="/auto.js"></script>
   <script src="/saves.js"></script>
+  <script src="/update.js"></script>
 </body>
 </html>
