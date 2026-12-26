@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 
@@ -55,7 +55,19 @@ public interface IConsoleFs : IDisposable
     void Move(string from, string to);
     void Delete(string rel);
     string Exec(string command);
+
+    /// <summary>
+    /// Place libre et taille de la carte qui contient ce dossier (ou son premier parent, s'il n'existe pas encore), en octets ;
+    /// null si le système ne le dit pas.
+    /// </summary>
+    (long Free, long Total)? Space(string rel = "");
+
+    /// <summary>Batterie de la console ; null si elle n'en a pas, ou si c'est sa carte SD qui est lue sur le PC.</summary>
+    Battery? Battery();
 }
+
+/// <param name="Level">Niveau en pourcentage.</param>
+public sealed record Battery(int Level, bool Charging);
 
 public static class RelPath
 {
@@ -212,6 +224,19 @@ public sealed class LocalFs(string root) : IConsoleFs
 
     public string Exec(string command) =>
         throw new UserError("Cette action n'est disponible qu'en connexion SSH.");
+
+    public (long Free, long Total)? Space(string rel = "")
+    {
+        while (rel.Length > 0 && !Directory.Exists(Full(rel))) rel = RelPath.Dir(rel);
+        return GetDiskFreeSpaceEx(Full(rel), out var free, out var total, out _) && total > 0 ? ((long)free, (long)total) : null;
+    }
+
+    public Battery? Battery() => null;
+
+    // DriveInfo ne connaît que les lettres de lecteur : ceci marche aussi pour un partage réseau (\\KNULLI\share).
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GetDiskFreeSpaceEx(string folder, out ulong free, out ulong total, out ulong allFree);
 
     public void Dispose() { }
 }
@@ -506,6 +531,39 @@ public sealed class SshFs : IConsoleFs
     });
 
     public string Exec(string command) => Exec(command, TimeSpan.FromSeconds(30), repeat: false);
+
+    public (long Free, long Total)? Space(string rel = "") =>
+        ReadSpace(Exec($"d={Quote(Full(rel))}; while [ ! -e \"$d\" ] && [ \"$d\" != / ]; do d=$(dirname \"$d\"); done; df -Pk \"$d\"", TimeSpan.FromSeconds(15), repeat: true));
+
+    /// <summary>« /dev/mmcblk1p1 122000000 84000000 38000000 69% /userdata » : taille, utilisé et libre, en Ko.</summary>
+    internal static (long Free, long Total)? ReadSpace(string output)
+    {
+        var line = System.Text.RegularExpressions.Regex.Matches(output, @"\s(\d+)\s+(\d+)\s+(-?\d+)\s+\d+%").LastOrDefault();
+        if (line is null || !long.TryParse(line.Groups[1].Value, out var total) || !long.TryParse(line.Groups[3].Value, out var free) || total <= 0) return null;
+        return (Math.Max(0, free) * 1024, total * 1024);
+    }
+
+    // Le nom de la batterie change d'une console à l'autre (axp2202-battery, battery, BAT0…) : on les lit toutes, sans lancer
+    // de programme sur la console (une partie peut être en cours).
+    internal const string BatteryCommand =
+        "for d in /sys/class/power_supply/*; do l=; for f in type scope present status capacity; do v=; read -r v 2>/dev/null < \"$d/$f\"; l=\"$l$v|\"; done; echo \"$l\"; done; true";
+
+    public Battery? Battery() => ReadBattery(Exec(BatteryCommand, TimeSpan.FromSeconds(15), repeat: true));
+
+    /// <summary>« Battery||1|Discharging|76| » : genre, portée, présente, état, niveau. Le chargeur a aussi sa ligne.</summary>
+    internal static Battery? ReadBattery(string output)
+    {
+        var found = new List<Battery>();
+        foreach (var line in output.Split('\n'))
+        {
+            var parts = line.Trim().Split('|');
+            // « Device » : batterie d'une manette sans fil reliée à la console.
+            if (parts.Length < 5 || parts[0] != "Battery" || parts[1] == "Device" || parts[2] == "0") continue;
+            if (int.TryParse(parts[4], out var level) && level >= 0) found.Add(new(Math.Min(level, 100), parts[3] == "Charging"));
+        }
+        // Une batterie fictive annonce toujours 0.
+        return found.Find(b => b.Level > 0) ?? found.FirstOrDefault();
+    }
 
     /// <param name="repeat">La commande peut être relancée sans risque si la liaison casse pendant qu'elle tourne.</param>
     private string Exec(string command, TimeSpan timeout, bool repeat)

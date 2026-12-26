@@ -130,7 +130,7 @@ function receiveAuto(state) {
     AUTO.results.set(key, result);
     if (result.updated && state.profile === S.profileId && S.system?.id === result.system) updateListedGame(result.updated);
   }
-  if (state.results.length && state.profile === S.profileId) renderAutoCount();
+  if (state.results.length && state.profile === S.profileId) { renderAutoCount(); spaceChanged(); }
   renderAutoPill();
   if ($('autoDialog').open && !$('autoRun').hidden) renderAutoRun(state.results.length > 0);
 }

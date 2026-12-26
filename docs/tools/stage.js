@@ -120,7 +120,17 @@ window.stage = async function (shot) {
     };
     showUpload();
   }
-  setStatus(sd, 'ok');
+  // Chiffres inventés : ceux du disque du PC n'ont rien à faire dans la capture.
+  window.loadSpace = async () => {};
+  showSpace({ free: 36 * 2 ** 30, total: 117 * 2 ** 30 });
+  if (shot === 'main') {
+    // Comme en Wi-Fi, où la batterie de la console est connue.
+    setStatus(t('Connecté à {host}', { host: '192.168.1.42' }), 'ok');
+    showBattery({ level: 76, charging: false });
+  } else {
+    setStatus(sd, 'ok');
+    showBattery(null);
+  }
   await wait(1200);
   return S.game?.name ?? shot;
 };

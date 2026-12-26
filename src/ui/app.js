@@ -88,6 +88,7 @@ async function api(path, options) {
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (!response.ok) throw Object.assign(new Error(data?.error ?? t('Erreur {n}', { n: response.status })), { code: data?.code });
+  if (init && SPACE_ACTIONS.test(path)) spaceChanged();
   return data;
 }
 
@@ -114,6 +115,23 @@ function setStatus(text, kind = '') {
   el.textContent = text;
   el.className = 'status ' + kind;
 }
+
+/**
+ * Resserre la barre du haut quand la console, l'état de la connexion, la place restante et les boutons n'y tiennent plus.
+ * Mesuré plutôt que déduit de la largeur : les textes changent avec la langue, et deux boutons ne sont là que par moments.
+ */
+function fitTop() {
+  const top = document.querySelector('.top');
+  const status = $('status');
+  const picker = status.parentNode;
+  for (const level of ['', 'tight', 'tight tighter']) {
+    top.className = `top ${level}`;
+    const cut = picker.scrollWidth > picker.clientWidth + 1 || top.scrollWidth > top.clientWidth || status.clientWidth < Math.min(status.scrollWidth, 160);
+    if (!cut) return;
+  }
+}
+new MutationObserver(fitTop).observe(document.querySelector('.top'), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+window.addEventListener('resize', fitTop);
 
 const profile = () => S.state.profiles.find((p) => p.id === S.profileId);
 const q = (params) => new URLSearchParams(params).toString();
@@ -170,6 +188,7 @@ async function loadSystems() {
   S.system = null;
   S.systems = [];
   $('games').replaceChildren();
+  if (SPACE.profile !== S.profileId) clearSpace();
   const box = $('systems');
   if (!profile()) {
     setStatus('');
@@ -178,6 +197,7 @@ async function loadSystems() {
   }
   const missing = needsSetup(profile());
   if (missing) {
+    clearSpace();
     setStatus(missing, 'bad');
     box.replaceChildren();
     return;
@@ -194,6 +214,7 @@ async function loadSystems() {
     const systems = await api('/api/systems?' + q({ profile: wanted }));
     if (S.profileId !== wanted) return;   // une autre console a été choisie entre-temps
     S.systems = systems;
+    loadSpace();
     setStatus(profile().mode === 'ssh' ? t('Connecté à {host}', { host: profile().host }) : t('Carte SD : {path}', { path: profile().localRoot }), 'ok');
     renderSystems();
     const visible = S.systems.filter(systemVisible);
@@ -201,6 +222,7 @@ async function loadSystems() {
     if (first) selectSystem(first);
   } catch (error) {
     if (S.profileId !== wanted) return;
+    clearSpace();
     setStatus(t('Non connecté'), 'bad');
     const changedKey = error.code === 'hostkey';
     box.replaceChildren(h('div', { class: 'error-box' }, error.message,
@@ -1523,6 +1545,8 @@ async function pollUpload() {
     Object.assign(job, { done: state.done, idle: state.idle, resumes: state.resumes });
   }
   showUpload();
+  // Un gros fichier met longtemps à arriver : la place restante baisse pendant ce temps.
+  if (!run.pause && jobs.some((job) => job.idle < STALLED) && Date.now() - SPACE.at > 10_000) spaceChanged();
 }
 
 function sendFile(job, url) {
@@ -1599,7 +1623,7 @@ async function transferFiles(files, label, urlFor, lanes) {
     run.active.add(job);
     showUpload();
     const task = sendWhole(run, job, urlFor(item))
-      .then(() => { run.sentCount++; run.sentBytes += item.file.size; }, stop)
+      .then(() => { run.sentCount++; run.sentBytes += item.file.size; spaceChanged(); }, stop)
       .finally(() => { run.active.delete(job); run.resumes = Math.max(run.resumes, job.resumes); tasks.delete(task); });
     tasks.add(task);
   }
@@ -1641,7 +1665,7 @@ async function uploadGames(entries) {
     !confirm(t('Ces fichiers ressemblent à un port PortMaster, mais le système choisi est « {system} ».\n\nEnvoyer quand même dans {system} ?', { system: S.system.id }))) return;
 
   try {
-    const { existing } = await api('/api/upload/check', { json: { ...target, paths: files.map((f) => f.rel) } });
+    const { existing, sizes, free } = await api('/api/upload/check', { json: { ...target, paths: files.map((f) => f.rel) } });
     if (existing.length) {
       const list = existing.slice(0, 8).join('\n') + (existing.length > 8 ? '\n' + t('… et {n} autre(s)', { n: existing.length - 8 }) : '');
       if (!confirm(t('{n} fichier(s) existent déjà sur la console :', { n: existing.length }) + `\n\n${list}\n\n` + t('OK = les remplacer · Annuler = ne pas les envoyer'))) {
@@ -1650,6 +1674,7 @@ async function uploadGames(entries) {
         if (!files.length) { toast(t('Rien de nouveau à envoyer.')); return; }
       }
     }
+    if (!roomFor(files, free, (f) => sizes[f.rel])) return;
   } catch (error) { toast(error.message, true); return; }
 
   const system = S.system;
@@ -1966,7 +1991,7 @@ async function fxUpload(files) {
   if (!files.length) { toast(t('Aucun fichier à envoyer.'), true); return; }
   const folder = FX.path;
   try {
-    const { existing } = await api('/api/files/check', { json: { profile: FX.profile, paths: files.map((f) => joinPath(folder, f.rel)) } });
+    const { existing, sizes, free } = await api('/api/files/check', { json: { profile: FX.profile, paths: files.map((f) => joinPath(folder, f.rel)) } });
     if (existing.length) {
       const names = existing.map((p) => p.slice(folder ? folder.length + 1 : 0));
       const list = names.slice(0, 8).join('\n') + (names.length > 8 ? '\n' + t('… et {n} autre(s)', { n: names.length - 8 }) : '');
@@ -1976,6 +2001,7 @@ async function fxUpload(files) {
         if (!files.length) { toast(t('Rien de nouveau à envoyer.')); return; }
       }
     }
+    if (!roomFor(files, free, (f) => sizes[joinPath(folder, f.rel)])) return;
   } catch (error) { toast(error.message, true); return; }
 
   const { sentCount, failure } = await transferFiles(files, folder || t('la carte'),

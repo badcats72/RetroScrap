@@ -106,6 +106,28 @@ summary { cursor: pointer; user-select: none; }
 .top .status.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .top .status.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .top .spacer { flex: 1 1 0; }
+/* Place restante sur la carte, au milieu */
+.space { display: flex; align-items: center; gap: 9px; color: var(--muted); --level: var(--ok); }
+.space.low { --level: var(--warn); }
+.space.full { --level: var(--bad); }
+.space svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.space.low svg, .space.full svg { color: var(--level); }
+.space-text { font-size: 12.5px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.space-text b { color: var(--text); font-weight: 600; }
+.space.full .space-text b { color: var(--level); }
+.space-track { height: 5px; min-width: 128px; margin-top: 4px; border-radius: 5px; background: var(--panel-3); overflow: hidden; }
+.space-track > div { height: 100%; border-radius: 5px; background: var(--level); transition: width .4s; }
+/* Batterie de la console, à côté */
+.battery { display: flex; align-items: center; gap: 7px; margin-left: 10px; color: var(--muted); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; --level: var(--ok); }
+.battery.low { --level: var(--warn); }
+.battery.empty { --level: var(--bad); }
+.battery b { color: var(--text); font-weight: 600; }
+.battery.empty b { color: var(--level); }
+.battery svg { width: 28px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.battery .level { fill: var(--level); stroke: none; transition: width .4s; }
+.battery .bolt { display: none; fill: var(--text); stroke: var(--panel); stroke-width: 1.4; stroke-linejoin: round; paint-order: stroke; }
+.battery.charging .bolt { display: block; }
+.top.tight .battery { margin-left: 0; }
 
 /* --- Colonnes --- */
 .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 245px 320px minmax(0, 1fr); }
@@ -432,14 +454,16 @@ dialog.viewer .actions span { margin-right: auto; align-self: center; font-size:
 .update-pill { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
 .update-pill:hover { background: color-mix(in srgb, var(--ok) 25%, transparent); }
 .update-pill .narrow { display: none; }
-@media (max-width: 1300px) {
-  .update-pill .wide { display: none; }
-  .update-pill .narrow { display: inline; }
-  /* Barre du haut : ces deux boutons gardent leur icône, leur texte reste dans la bulle d'aide. */
-  .top > #refresh, .top > #reload, .top > #openDiag { width: 38px; overflow: hidden; text-align: left; text-overflow: clip; word-spacing: 40px; }
-  .console-picker select { min-width: 150px; }
-  .console-picker .status { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-}
+/* Barre du haut trop serrée (voir fitTop) : des boutons gardent seulement leur icône, leur texte reste dans la bulle d'aide. */
+.top.tight .update-pill .wide { display: none; }
+.top.tight .update-pill .narrow { display: inline; }
+.top.tight > #refresh, .top.tight > #reload, .top.tight > #openDiag, .top.tighter > #openFiles, .top.tighter > #openSettings { width: 38px; overflow: hidden; text-align: left; text-overflow: clip; word-spacing: 40px; }
+.top.tight .space .of { display: none; }
+.top.tight .space-track { min-width: 84px; }
+.top.tight .console-picker select { min-width: 150px; }
+.top.tighter .console-picker select { min-width: 110px; }
+.top.tighter .space svg, .top.tighter .update-pill .narrow { display: none; }
+.top.tighter .space-track { min-width: 0; }
 #updateDialog { width: 500px; }
 #updateDialog p { margin: 0; }
 #updateDialog .actions { align-items: center; }

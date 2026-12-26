@@ -58,12 +58,6 @@ public sealed partial class FileExplorer(FsManager manager, ConsoleLibrary libra
         library.ForgetPortCache(profileId);
     }
 
-    public List<string> Existing(string profileId, IEnumerable<string> paths)
-    {
-        var (fs, _) = manager.GetSd(profileId);
-        return paths.Select(RelPath.Clean).Distinct().Where(fs.Exists).ToList();
-    }
-
     public void Upload(string profileId, string path, Stream data, Transfer job)
     {
         var (fs, roms) = manager.GetSd(profileId);

@@ -16,12 +16,24 @@
     </div>
     <button id="refresh" class="ghost" title="Relire la liste des systèmes et des jeux">↻ Actualiser</button>
     <div class="spacer"></div>
+    <div id="space" class="space" role="meter" aria-label="Place sur la carte des jeux" aria-valuemin="0" aria-valuemax="100" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3H17a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6.5z"/><path d="M9.5 6.5v3M12.5 6.5v3M15.5 6.5v3"/></svg>
+      <div>
+        <div id="spaceText" class="space-text"></div>
+        <div class="space-track"><div id="spaceBar"></div></div>
+      </div>
+    </div>
+    <div id="battery" class="battery" role="img" hidden>
+      <svg viewBox="0 0 28 16" aria-hidden="true"><rect x="1" y="2" width="22" height="12" rx="3.2"/><path d="M25.8 6.3v3.4"/><rect id="batteryBar" class="level" x="3.4" y="4.4" width="17.2" height="7.2" rx="1.4"/><path class="bolt" d="M13.4 1.6L8.6 8.8h3.2l-1.2 5.6 4.8-7.2h-3.2z"/></svg>
+      <b id="batteryText"></b>
+    </div>
+    <div class="spacer"></div>
     <button id="updatePill" class="auto-pill update-pill" hidden></button>
     <button id="autoPill" class="auto-pill" hidden title="Voir l'avancement du scrap automatique"></button>
     <button id="openFiles" class="ghost" title="Parcourir, ajouter, renommer ou supprimer les fichiers de la console">📁 Fichiers</button>
     <button id="openDiag" class="ghost" title="Chercher pourquoi un jeu plante ou ne se lance pas">🩺 Analyser</button>
     <button id="reload" class="ghost" title="Demande à la console de relire ses listes de jeux">⟳ Recharger la console</button>
-    <button id="openSettings" class="ghost">⚙ Paramètres</button>
+    <button id="openSettings" class="ghost" title="Paramètres">⚙ Paramètres</button>
   </header>
 
   <main class="layout">
@@ -570,6 +582,7 @@
   <script src="/auto.js"></script>
   <script src="/saves.js"></script>
   <script src="/diag.js"></script>
+  <script src="/space.js"></script>
   <script src="/update.js"></script>
 </body>
 </html>

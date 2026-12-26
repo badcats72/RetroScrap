@@ -275,14 +275,6 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
             hidden, RelPath.Dir(rel), images, desc, date);
     }
 
-    /// <summary>Parmi ces fichiers à envoyer, ceux qui existent déjà sur la console.</summary>
-    public List<string> ExistingFiles(string profileId, string system, IEnumerable<string> paths)
-    {
-        system = RelPath.Clean(system);
-        var fs = manager.Get(profileId);
-        return paths.Select(RelPath.Clean).Distinct().Where(rel => fs.Exists(RelPath.Join(system, rel))).ToList();
-    }
-
     /// <summary>Copie un fichier (ROM, script ou fichier d'un dossier de port) dans le dossier du système.</summary>
     public void Upload(string profileId, string system, string path, Stream data, Transfer job)
     {

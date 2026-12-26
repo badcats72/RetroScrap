@@ -33,6 +33,8 @@
 - 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window. If the Wi-Fi drops, the copy picks up where it left off.
 - 💾 **Moves your saves:** export a save to your PC, or import one from an emulator or another console.
 - 🔎 **Finds saves online:** search the saves shared by other players (100% complete, all characters…) and put one on your console in a few clicks.
+- 💽 **Shows the space left on the card**, always visible at the top of the window. The bar turns orange, then red, when the card is almost full, and RetroScrap warns you before a copy that wouldn't fit.
+- 🔋 **Shows the console's battery level** next to it, when connected over Wi-Fi.
 - 🩺 **Explains crashes:** a game won't start? RetroScrap reads the console's logs and tells you what went wrong.
 - 📁 **Shows your console's files:** open, add, rename, download or delete them, without taking the SD card out.
 - 🧰 **Keeps your lists tidy:** rename, hide or delete games, and hide the systems you don't use.

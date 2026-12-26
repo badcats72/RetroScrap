@@ -400,6 +400,7 @@ internal static class WebApi
             ("/auto.js", "auto.js", "text/javascript; charset=utf-8"),
             ("/saves.js", "saves.js", "text/javascript; charset=utf-8"),
             ("/diag.js", "diag.js", "text/javascript; charset=utf-8"),
+            ("/space.js", "space.js", "text/javascript; charset=utf-8"),
             ("/update.js", "update.js", "text/javascript; charset=utf-8"),
             ("/i18n.js", "i18n.js", "text/javascript; charset=utf-8"),
             ("/style.css", "style.css", "text/css; charset=utf-8"),
@@ -576,6 +577,15 @@ internal static class WebApi
             return new { message = Tr.F("Connexion réussie : {0} système(s) trouvé(s).", count) };
         });
 
+        app.MapGet("/api/storage", (string profile) =>
+        {
+            var fs = manager.Get(profile);
+            var space = fs.Space();
+            Battery? battery = null;
+            try { battery = fs.Battery(); }
+            catch (Exception e) when (e is not OperationCanceledException) { Log.Error("Batterie de la console", e); }   // la place libre reste bonne
+            return new { free = space?.Free ?? 0, total = space?.Total ?? 0, battery };
+        });
         app.MapGet("/api/systems", (string profile) => library.Systems(profile));
         app.MapGet("/api/games", (string profile, string system) => library.Games(profile, system));
 
@@ -687,7 +697,7 @@ internal static class WebApi
         app.MapGet("/api/files/list", (string profile, string? path) => explorer.List(profile, path ?? ""));
         app.MapGet("/api/files/text", (string profile, string path) => new { text = explorer.ReadText(profile, path) });
         app.MapPost("/api/files/text", (FileTextReq req) => { explorer.WriteText(req.Profile, req.Path, req.Text); return Results.NoContent(); });
-        app.MapPost("/api/files/check", (FilePathsReq req) => new { existing = explorer.Existing(req.Profile, req.Paths ?? []) });
+        app.MapPost("/api/files/check", (FilePathsReq req) => UploadCheck.Run(manager.GetSd(req.Profile).Fs, "", req.Paths));
         app.MapPost("/api/files/mkdir", (FileNameReq req) => { explorer.CreateDir(req.Profile, req.Path, req.Name); return Results.NoContent(); });
         app.MapPost("/api/files/rename", (FileNameReq req) => new { path = explorer.Rename(req.Profile, req.Path, req.Name) });
         app.MapPost("/api/files/delete", (FilePathsReq req) => new { deleted = explorer.Delete(req.Profile, req.Paths ?? []) });
@@ -754,8 +764,7 @@ internal static class WebApi
         app.MapPost("/api/delete", (DeleteReq req) =>
             library.Delete(req.Profile, req.System, req.Game, req.Folders ?? false, req.Saves ?? false));
 
-        app.MapPost("/api/upload/check", (UploadCheckReq req) =>
-            new { existing = library.ExistingFiles(req.Profile, req.System, req.Paths ?? []) });
+        app.MapPost("/api/upload/check", (UploadCheckReq req) => UploadCheck.Run(manager.Get(req.Profile), req.System, req.Paths));
 
         app.MapPost("/api/upload", (HttpContext ctx, string profile, string system, string path, string? transfer, long? offset) =>
             ReceiveFile(ctx, transfer, offset, (data, job) => library.Upload(profile, system, path, data, job)));
