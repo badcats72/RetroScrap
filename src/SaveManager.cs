@@ -287,7 +287,16 @@ public sealed partial class SaveManager(SettingsStore store, SaveFinder finder)
         if (!Directory.Exists(input)) throw new UserError("Aucun fichier à importer.");
         var given = Directory.GetFiles(input, "*", SearchOption.AllDirectories);
         if (given.FirstOrDefault(f => Path.GetExtension(f).ToLowerInvariant() is ".7z" or ".rar") is { } archive)
-            throw new UserError("« {0} » : décompresse d'abord cette archive (seul le format .zip est lu directement).", Path.GetFileName(archive));
+        {
+            var unpacked = Path.Combine(root, "archive");
+            if (given.Length > 1 || (!Directory.Exists(unpacked) && !Archive.Extract(archive, unpacked)))
+            {
+                try { Directory.Delete(unpacked, true); } catch (IOException) { }
+                throw new UserError("« {0} » : décompresse d'abord cette archive (seul le format .zip est lu directement).", Path.GetFileName(archive));
+            }
+            input = unpacked;
+            given = Directory.GetFiles(input, "*", SearchOption.AllDirectories);
+        }
 
         if (given.Length > 1 && given.Any(f => Path.GetDirectoryName(f) == input && Path.GetExtension(f).Equals(".zip", StringComparison.OrdinalIgnoreCase)))
             throw new UserError("Importe une seule archive .zip à la fois, sans autre fichier.");
@@ -343,12 +352,14 @@ public sealed partial class SaveManager(SettingsStore store, SaveFinder finder)
 
     private readonly ConcurrentDictionary<string, Plan> _plans = new();
 
-    public object Prepare(string profileId, string system, string game, string stage, string? into)
+    /// <summary><paramref name="flip"/> : l'autre sens des octets, pour une sauvegarde d'accessoire GBA que le jeu ne reconnaît pas.</summary>
+    public object Prepare(string profileId, string system, string game, string stage, string? into, bool flip = false)
     {
         lock (_gate)
         {
             var (files, manifest) = Staged(stage);
             var s = finder.Scan(profileId, system, game);
+            (files, var canFlip) = Converted(s, files, stage, flip);
             var warnings = new List<string>();
             var skipped = new List<string>();
             var replacedDirs = new List<string>();
@@ -384,8 +395,41 @@ public sealed partial class SaveManager(SettingsStore store, SaveFinder finder)
                 targets = folderMode ? s.Targets : [],
                 into,
                 running = IsRunning(profileId, s),
+                canFlip,
             };
         }
+    }
+
+    /// <summary>
+    /// Fichiers d'accessoires téléchargés à la main (.duc, .xps, .gme…) : ils sont remplacés par la sauvegarde brute qu'ils contiennent.
+    /// Les autres ne changent pas.
+    /// </summary>
+    private static (List<Incoming> Files, bool CanFlip) Converted(SaveScan s, List<Incoming> files, string stage, bool flip)
+    {
+        if (s.IsPort || SaveFormats.Family(s.System) is not { } family) return (files, false);
+        var result = new List<Incoming>();
+        var canFlip = false;
+        foreach (var file in files)
+        {
+            var save = file.Size < 16 << 20 && IsAccessory(file.Local) ? SaveFormats.Read(family, file.Name, File.ReadAllBytes(file.Local)).FirstOrDefault() : null;
+            if (save is null) { result.Add(file); continue; }
+            var (converted, guessed) = SaveConvert.Finish(s, save, flip);
+            canFlip |= guessed;
+            var (path, data) = converted[0];
+            var rel = RelPath.Join(RelPath.Dir(file.Rel), RelPath.Name(path));
+            var local = Path.Combine(StageDir(stage), "converted", RelPath.Clean(rel).Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(local)!);
+            File.WriteAllBytes(local, data);
+            result.Add(new Incoming(rel, local, data.Length));
+        }
+        return (result, canFlip);
+    }
+
+    private static bool IsAccessory(string file)
+    {
+        using var stream = File.OpenRead(file);
+        var head = new byte[32];
+        return SaveFormats.IsAccessory(head.AsSpan(0, stream.ReadAtLeast(head, head.Length, false)));
     }
 
     /// <summary>Fichiers déjà présents aux emplacements visés, sans tenir compte des majuscules.</summary>

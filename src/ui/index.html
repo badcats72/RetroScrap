@@ -49,7 +49,7 @@
     <section class="col detail" aria-label="Jeu sélectionné">
       <div id="empty" class="empty">
         <img class="empty-logo" src="/icon.png" alt="">
-        <p id="emptyText">Choisis un jeu dans la liste pour modifier ses images, sa vidéo et sa description.</p>
+        <p id="emptyText">Choisis un jeu dans la liste pour gérer ses images, sa vidéo, sa description, ses sauvegardes et ses fichiers.</p>
         <div id="picker" class="picker" hidden></div>
       </div>
 
@@ -284,6 +284,7 @@
       <div class="row">
         <span id="savesImportRow" class="row">
           <label class="primary button">Importer une sauvegarde…<input id="savesFile" type="file" multiple hidden></label>
+          <button id="savesFindOpen" class="ghost" type="button" title="Chercher une sauvegarde publiée par d’autres joueurs, par exemple terminée à 100 %">🔎 Chercher sur Internet…</button>
           <label id="savesDirLabel" class="ghost button" title="Pour les jeux qui sauvegardent dans un dossier (PSP, ports)">Importer un dossier…<input id="savesDir" type="file" webkitdirectory hidden></label>
         </span>
         <button id="savesExportAll" class="ghost" type="button">Tout exporter</button>
@@ -299,6 +300,22 @@
       </details>
       <div class="files-foot muted">Glisse ici une sauvegarde, un dossier ou un .zip pour l’importer.
         <button id="savesElsewhere" class="link" type="button">La sauvegarde est rangée ailleurs ?</button></div>
+    </div>
+
+    <div id="savesFind" class="saves-view" hidden>
+      <h3>Sauvegardes publiées par d’autres joueurs</h3>
+      <form id="savesFindForm" class="search">
+        <input id="savesFindName" type="search" placeholder="Nom du jeu" aria-label="Nom du jeu" autocomplete="off" spellcheck="false">
+        <button class="primary" type="submit">Chercher</button>
+      </form>
+      <div id="savesFindInfo" class="muted saves-info"></div>
+      <div id="savesFindList" class="saves-list"></div>
+      <div class="files-foot muted">RetroScrap ne les a pas vérifiées. Avant tout remplacement, ta sauvegarde actuelle est copiée sur ce PC. Tu peux aussi glisser ici un fichier téléchargé ailleurs.</div>
+      <div class="actions">
+        <a id="savesFindWeb" class="ghost button" target="_blank" rel="noopener">Chercher avec Google ↗</a>
+        <span class="spacer"></span>
+        <button id="savesFindBack" class="ghost" type="button">Retour</button>
+      </div>
     </div>
 
     <div id="savesPlan" class="saves-view" hidden>
@@ -347,6 +364,7 @@
         <div class="tabs" role="tablist">
           <button type="button" class="tab on" data-tab="consoles">Consoles</button>
           <button type="button" class="tab" data-tab="sources">Sources d'images</button>
+          <button type="button" class="tab" data-tab="look">Apparence</button>
           <button type="button" class="tab" data-tab="tools">Outils</button>
         </div>
       </div>
@@ -469,6 +487,16 @@
         </div>
       </div>
 
+      <div class="pane" data-pane="look" hidden>
+        <div class="stack look">
+          <b>Thème</b>
+          <div id="themeChoices" class="look-choices" role="group"></div>
+          <b>Couleur</b>
+          <div id="accentChoices" class="look-choices" role="group"></div>
+          <p class="muted">Le changement est immédiat et gardé pour la prochaine ouverture.</p>
+        </div>
+      </div>
+
       <div class="pane" data-pane="tools" hidden>
         <div class="stack">
           <div class="ffmpeg-settings">
@@ -519,6 +547,7 @@
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
   <script src="/shapes.js"></script>
+  <script src="/look.js"></script>
   <script src="/setup.js"></script>
   <script src="/auto.js"></script>
   <script src="/saves.js"></script>

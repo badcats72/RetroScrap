@@ -73,6 +73,15 @@ window.stage = async function (shot) {
     $('savesBackupsBox').open = true;
     await wait(1200);
   }
+  if (shot === 'find') {
+    // Même carte, avec un fichier gba au nom d'un jeu présent dans les collections publiques.
+    if (S.system?.id !== 'gba') await selectSystem(S.systems.find((s) => s.id === 'gba'));
+    selectGame(S.games.find((g) => g.name.startsWith('Metroid')));
+    await openSaves();
+    openFind();
+    while (!SV.found) await wait(300);
+    await wait(600);
+  }
   if (shot === 'settings') {
     // Le vrai dossier de la carte de démo ne doit pas apparaître dans la capture.
     for (const p of S.state.profiles) if (p.mode === 'local') p.localRoot = 'E:\\roms';

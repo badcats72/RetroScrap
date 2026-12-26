@@ -39,6 +39,8 @@ public sealed class AppSettings
     public string SgdbKeyEnc { get; set; } = "";
     public int MaxImageWidth { get; set; } = 960;
     public bool CheckUpdates { get; set; } = true;
+    public string Theme { get; set; } = "dark";        // apparence : voir Look.cs
+    public string Accent { get; set; } = "red";
     public List<Profile> Profiles { get; set; } = [];
 }
 

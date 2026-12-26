@@ -13,7 +13,8 @@ public sealed record FilePathsReq(string Profile, List<string> Paths);
 public sealed record FileTextReq(string Profile, string Path, string Text);
 public sealed record FileNameReq(string Profile, string Path, string Name);
 public sealed record SavesReq(string Profile, string System, string Game, List<string>? Ids, string? Id, string? Path);
-public sealed record SaveImportReq(string Profile, string System, string Game, string Stage, string? Into);
+public sealed record SaveTakeReq(string Profile, string System, string Game, string Id, bool? Flip);
+public sealed record SaveImportReq(string Profile, string System, string Game, string Stage, string? Into, bool? Flip);
 public sealed record DeleteReq(string Profile, string System, string Game, bool? Folders, bool? Saves);
 public sealed record UploadCheckReq(string Profile, string System, List<string> Paths);
 public sealed record HideReq(string Profile, string System, List<string> Games, bool Hidden);
@@ -23,6 +24,7 @@ public sealed record QueryReq(string Query);
 public sealed record ApplyReq(string Profile, string System, string Game, Dictionary<string, string?> Selections, string? Desc, string? ReleaseDate);
 public sealed record RenameReq(string Profile, string System, string Game, string NewName);
 public sealed record SettingsIn(string? SgdbKey, int MaxImageWidth, bool? CheckUpdates);
+public sealed record LookIn(string Theme, string Accent);
 public sealed record ProfileIn(string? Id, string Name, string Os, string Mode, string Host, int Port, string User, string? Password, string SshRoot, string LocalRoot, string ReloadCommand, string? KeyFile, string? Shape);
 
 internal static class Program
@@ -112,7 +114,7 @@ internal sealed class MainWindow : Form
         Height = 900;
         MinimumSize = new Size(1040, 640);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(16, 18, 24);
+        BackColor = Look.Background;
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
         Load += async (_, _) => await ShowApp();
@@ -171,6 +173,7 @@ internal sealed class MainWindow : Form
     /// <summary>Le composant d'affichage de Microsoft manque sur ce PC : on propose de l'installer, ou de continuer dans le navigateur.</summary>
     private void ShowMissing()
     {
+        BackColor = Color.FromArgb(16, 18, 24);   // cet écran n'existe qu'en sombre
         var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1 };
         var box = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.None };
         var wide = LogicalToDeviceUnits(620);
@@ -250,7 +253,7 @@ internal static class WebApi
     private static readonly string[] Harmless =
     [
         "/api/search", "/api/google", "/api/connect", "/api/test", "/api/log", "/api/ffmpeg", "/api/video", "/api/custom", "/api/profiles",
-        "/api/scan", "/api/setup", "/api/webview", "/api/update", "/api/upload/check", "/api/files/check", "/api/delete/preview", "/api/saves/plan", "/api/saves/export", "/api/saves/stage", "/api/saves/discard",
+        "/api/scan", "/api/setup", "/api/webview", "/api/update", "/api/look", "/api/upload/check", "/api/files/check", "/api/delete/preview", "/api/saves/plan", "/api/saves/take", "/api/saves/export", "/api/saves/stage", "/api/saves/discard",
     ];
 
     private static bool Writes(HttpRequest request) => !HttpMethods.IsGet(request.Method)
@@ -327,6 +330,7 @@ internal static class WebApi
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("(application de bureau)"));
 
         var store = new SettingsStore();
+        Look.Prepare(store.Current);
         var manager = new FsManager(store);
         var cache = new MediaCache(http);
         var sgdb = new SteamGridClient(http, store, cache);
@@ -339,6 +343,7 @@ internal static class WebApi
         var saveFinder = new SaveFinder(store, manager);
         var saves = new SaveManager(store, saveFinder);
         SaveManager.CleanTemp();
+        var saveLibrary = new SaveLibrary(http, saveFinder, saves, wikipedia);
         var library = new ConsoleLibrary(store, manager, cache, saveFinder);
         var results = new ResultCache();
         var auto = new AutoScraper(library, cache, results, videoLibrary, store, sgdb, steam, libretro, archive, wikipedia);
@@ -387,10 +392,10 @@ internal static class WebApi
 
         foreach (var (route, file, mime) in new[]
         {
-            ("/", "index.html", "text/html; charset=utf-8"),
             ("/app.js", "app.js", "text/javascript; charset=utf-8"),
             ("/setup.js", "setup.js", "text/javascript; charset=utf-8"),
             ("/shapes.js", "shapes.js", "text/javascript; charset=utf-8"),
+            ("/look.js", "look.js", "text/javascript; charset=utf-8"),
             ("/auto.js", "auto.js", "text/javascript; charset=utf-8"),
             ("/saves.js", "saves.js", "text/javascript; charset=utf-8"),
             ("/update.js", "update.js", "text/javascript; charset=utf-8"),
@@ -403,6 +408,8 @@ internal static class WebApi
             app.MapGet(route, () => Results.Stream(
                 Assembly.GetExecutingAssembly().GetManifestResourceStream("ui/" + file)!, mime));
         }
+
+        app.MapGet("/", () => Results.Text(Look.Page(store.Current), "text/html; charset=utf-8"));
 
         object State()
         {
@@ -468,6 +475,15 @@ internal static class WebApi
             if (input.SgdbKey is { Length: > 0 }) s.SgdbKeyEnc = SettingsStore.Protect(input.SgdbKey.Trim());
             store.Save();
             return State();
+        });
+
+        app.MapPost("/api/look", (LookIn input) =>
+        {
+            if (!Look.Themes.Contains(input.Theme) || !Look.Accents.Contains(input.Accent)) return Results.BadRequest();
+            store.Current.Theme = input.Theme;
+            store.Current.Accent = input.Accent;
+            store.Save();
+            return Results.NoContent();
         });
 
         app.MapPost("/api/profiles", (ProfileIn input) =>
@@ -724,7 +740,9 @@ internal static class WebApi
             await Task.Run(() => saves.Stage(stage, path, ctx.Request.Body));
             return Results.NoContent();
         });
-        app.MapPost("/api/saves/plan", (SaveImportReq req) => saves.Prepare(req.Profile, req.System, req.Game, req.Stage, req.Into));
+        app.MapGet("/api/saves/find", (string profile, string system, string game, string? title, string? name) => saveLibrary.Find(profile, system, game, title, name));
+        app.MapPost("/api/saves/take", (SaveTakeReq req) => saveLibrary.Take(req.Profile, req.System, req.Game, req.Id, req.Flip ?? false));
+        app.MapPost("/api/saves/plan", (SaveImportReq req) => saves.Prepare(req.Profile, req.System, req.Game, req.Stage, req.Into, req.Flip ?? false));
         app.MapPost("/api/saves/import", (string stage) => saves.Import(stage));
         app.MapPost("/api/saves/discard", (string stage) => { saves.Discard(stage); return Results.NoContent(); });
 

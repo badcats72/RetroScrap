@@ -139,8 +139,8 @@ function renderProfiles() {
 /** Accueil : une carte par console ; la dernière utilisée est présélectionnée (Entrée l'ouvre). */
 function renderPicker() {
   $('picker').hidden = !!S.profileId;
-  $('emptyText').textContent = S.profileId ? t('Choisis un jeu dans la liste pour modifier ses images, sa vidéo et sa description.')
-    : S.state.profiles.length ? t('Quelle console veux-tu ouvrir ?') : t('Aucune console pour l’instant : ajoute la tienne.');
+  $('emptyText').textContent = S.profileId ? t('Choisis un jeu dans la liste pour gérer ses images, sa vidéo, sa description, ses sauvegardes et ses fichiers.')
+    : S.state.profiles.length ? t('Quelle console veux-tu gérer ?') : t('Aucune console pour l’instant : ajoute la tienne.');
   if (S.profileId) { $('picker').replaceChildren(); return; }
   let last = null;
   try { last = localStorage.getItem('profile'); } catch { /* stockage indisponible */ }
@@ -1270,6 +1270,7 @@ $('openSettings').addEventListener('click', async () => {
   loadFfmpeg();
   loadWebview();
   loadUpdate();
+  renderLook();
   $('settings').showModal();
   const drives = await api('/api/drives').catch(() => []);
   $('drives').replaceChildren(...drives.map((d) => h('option', { value: d })));
@@ -1332,7 +1333,7 @@ $('testSgdb').addEventListener('click', () => withFeedback(async () => {
 
 /* --- Démarrage --- */
 
-(async function start() {
+async function start() {
   translateDom();
   fillLanguages();
   S.state = await api('/api/state');
@@ -1348,7 +1349,9 @@ $('testSgdb').addEventListener('click', () => withFeedback(async () => {
   startUpdates();
   // Premier lancement : on ouvre directement l'ajout d'une console.
   if (!S.state.profiles.length) $('openSettings').click();
-})().catch((error) => setStatus(error.message, 'bad'));
+}
+// Les fichiers suivants (shapes.js, update.js…) doivent être chargés avant de commencer.
+document.addEventListener('DOMContentLoaded', () => start().catch((error) => setStatus(error.message, 'bad')));
 
 /* --- Cache --- */
 

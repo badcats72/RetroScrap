@@ -140,6 +140,48 @@ public sealed class WikipediaClient(HttpClient http)
         return parts[0].Length < 120 && parts.Length > 1 ? parts[0] + " " + parts[1] : parts[0];
     }
 
+    /* --- Autres titres d'un jeu --- */
+
+    /// <summary>
+    /// Titres du même jeu dans d'autres langues et régions (« Harry Potter à l'école des sorciers », « … Philosopher's Stone »,
+    /// « … Sorcerer's Stone »), d'après Wikidata. Vide si le jeu n'est pas reconnu avec certitude.
+    /// </summary>
+    public async Task<List<string>> GameTitles(string name, CancellationToken stop)
+    {
+        const string api = "https://www.wikidata.org/w/api.php?format=json&formatversion=2&action=";
+        var words = string.Join(' ', NameMatch.Words(name));
+        var ids = new List<string>();
+        using (var doc = await Get(api + "query&list=search&srlimit=8&srsearch=" + Uri.EscapeDataString($"{words} haswbstatement:P31=Q7889"), stop))   // Q7889 : jeu vidéo
+            if (doc is not null && doc.RootElement.TryGetProperty("query", out var query))
+                ids.AddRange(query.GetProperty("search").EnumerateArray().Select(r => Text(r, "title")));
+        // Wikidata ne connaît pas toutes les tournures : Wikipédia, elle, corrige les titres approximatifs.
+        if (ids.Count == 0)
+            foreach (var lang in new[] { Tr.Lang, "en" }.Distinct())
+                ids.AddRange((await Pages(name, lang, stop)).Where(p => p.IsGame).Select(p => p.Item));
+        ids = ids.Where(i => Regex.IsMatch(i, @"^Q\d+$")).Distinct().ToList();
+        if (ids.Count == 0) return [];
+
+        using var details = await Get(api + "wbgetentities&props=labels|aliases&languages=en|mul|fr|de|es|pt|it&ids=" + string.Join('|', ids), stop);
+        if (details is null || !details.RootElement.TryGetProperty("entities", out var entities)) return [];
+        var titles = new List<string>();
+        foreach (var entity in entities.EnumerateObject())
+        {
+            var known = new List<string>();
+            var main = new HashSet<string>();
+            if (entity.Value.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Object)
+                known.AddRange(labels.EnumerateObject().Select(l => Text(l.Value, "value")));
+            main.UnionWith(known.SelectMany(NameMatch.Words).Where(w => w.Length > 2));
+            if (entity.Value.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Object)
+                known.AddRange(aliases.EnumerateObject().SelectMany(l => l.Value.EnumerateArray().Select(a => Text(a, "value")))
+                    .Where(a => NameMatch.Words(a).Any(main.Contains)));   // les surnoms sans aucun mot en commun n'aident pas
+            if (!known.Any(k => NameMatch.Score(name, k) >= 0.8)) continue;
+            // « GTA (GBA) » ou « Émeraude » tout court désigneraient aussi d'autres jeux.
+            var sets = known.Select(k => (Title: k, Words: NameMatch.Words(NameMatch.Clean(k)).ToHashSet())).ToList();
+            titles.AddRange(sets.Where(k => k.Words.Sum(w => w.Length) > 5 && !sets.Any(o => k.Words.IsProperSubsetOf(o.Words) && o.Words.Count - k.Words.Count > (k.Words.Count > 2 ? 1 : 0))).Select(k => k.Title));
+        }
+        return titles.Distinct().Take(40).ToList();
+    }
+
     /* --- Dates de sortie --- */
 
     /// <summary>Date de publication la plus ancienne (propriété P577) ; jour 01 si seuls le mois ou l'année sont connus.</summary>

@@ -2,11 +2,11 @@
   <img src="src/ui/logo.png" alt="RetroScrap" width="280">
 </p>
 
-<h3 align="center">Make your retro handheld's game menu look great.</h3>
+<h3 align="center">Manage your retro handheld from your Windows PC.</h3>
 
 <p align="center">
-  Pictures, logos, videos and descriptions for every game, chosen from your Windows PC<br>
-  and sent to your console over Wi-Fi or straight to its SD card.
+  Games, saves, files, pictures, videos and descriptions: everything in one window,<br>
+  over Wi-Fi or straight on the console's SD card.
 </p>
 
 <p align="center">
@@ -22,19 +22,26 @@
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
-> 🎉 **Version 1.1 is here:** RetroScrap can now update itself. Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
+> 🎉 **Version 1.2 is here:** a light theme, and your choice of color. Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
 
 ---
 
 ## ✨ What it does
 
+**🎮 Manages your console**
+
+- 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window. If the Wi-Fi drops, the copy picks up where it left off.
+- 💾 **Moves your saves:** export a save to your PC, or import one from an emulator or another console.
+- 🔎 **Finds saves online:** search the saves shared by other players (100% complete, all characters…) and put one on your console in a few clicks.
+- 📁 **Shows your console's files:** open, add, rename, download or delete them, without taking the SD card out.
+- 🧰 **Keeps your lists tidy:** rename, hide or delete games, and hide the systems you don't use.
+
+**🖼️ Makes its menu look great**
+
 - ✨ **Fills in everything by itself:** one click finds the missing pictures, logos, videos and descriptions for all your games.
 - 🖼️ **Adds artwork to your games:** a picture, a logo and a short video for each game, so your console's menu looks like a real game library.
 - 📝 **Adds descriptions and release dates**, found automatically.
 - 👀 **Lets you choose:** prefer to pick them yourself? See every suggestion, game by game, before anything is changed.
-- 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window. If the Wi-Fi drops, the copy picks up where it left off.
-- 💾 **Moves your saves:** export a save to your PC, or import one from an emulator or another console.
-- 🧰 **Takes care of the rest:** rename, hide or delete games, and look at the files on your SD card.
 
 No account is needed to get started, and nothing is installed on your console.
 
@@ -227,6 +234,27 @@ You don't need to rename anything: `Pokemon Gold (Europe).sav` takes the name an
 - **PortMaster ports:** each port keeps its saves in its own way. If RetroScrap doesn't find them, click **Choose the folder…** and show it where they are.
 - **Save states** only work with the emulator that made them. To move a game to another device, prefer the game's own save.
 
+### Find a 100% save online
+
+Lost your progress, or just want everything unlocked? RetroScrap can search the saves that other players have shared.
+
+<img src="docs/screenshots/en/crop-find.png" alt="Saves found online, with their description and region" width="640">
+
+1. **Quit the game on the console first.**
+2. Click the game, then **💾 Saves**, then **🔎 Search online…**.
+3. Pick a save and click **Choose**. RetroScrap converts it if needed and shows what it will copy.
+4. Click **Import**, then start the game.
+
+- **Your file can have any name.** `Grand Theft Auto - Advance`, `Grand Theft Auto Advance US1.0` or a French or German title: they all find the same game. Nothing found? Type the English title, or a shorter one.
+- **Know what you're importing.** Each save shows its author's own description, how far it goes (*100%*, *Game finished*, *Content unlocked*…), who shared it, when, and the site it comes from. **↗** opens that page. These labels are read from the description: RetroScrap doesn't check the save itself.
+- **Prefer “same version” or “same region”.** A save marked “other region” may not work with your game.
+- **Systems covered:** Game Boy, Game Boy Color, Game Boy Advance, DS, NES, SNES, Nintendo 64, Mega Drive, PlayStation and PSP. Some games have dozens of saves, others none.
+- **DS and Game Boy Advance:** RetroScrap also lists the saves shared on GBAtemp. That site doesn't allow automatic downloads: click **Open the page**, download the save yourself, then drop the file onto the window.
+- **“This game does not save anything”:** many Game Boy games have no save memory and use passwords instead. RetroScrap reads it in the ROM and tells you, so you don't search for nothing.
+- **The first search is slower:** the lists of the collections are downloaded once, then kept for the next searches.
+- These saves come from other players: RetroScrap can't test them. If one doesn't work, your previous save is in **Safety copies on this PC**.
+- **Nothing in the list?** Click **Search with Google**, download a save, and drop the file onto the window. Files made by old accessories (`.duc`, `.dst`, `.gsv`, `.sps`, `.xps`, `.gme`…) are converted for you.
+
 ### Rename a game
 
 Click **✎ Rename…** above the game. RetroScrap renames the file, its pictures and its saves, so you don't lose your progress.
@@ -278,6 +306,12 @@ When a new version is out, a green **⬆ Version … available** button appears 
 You can also look yourself with **⚙ Settings → Tools → Check now**. To stop the automatic check, untick **Check every time RetroScrap opens**. The check only asks GitHub for the latest version number: nothing about your consoles or games is sent.
 
 > Version 1.0 and older don't have this button. Download the [latest version](https://github.com/badcats72/RetroScrap/releases/latest) once and replace the old file.
+
+### Change the theme or the color
+
+**⚙ Settings → Appearance.** Choose a dark or light theme, and one of six colors. The change applies right away.
+
+<img src="docs/screenshots/en/light.png" alt="RetroScrap with the light theme, in blue" width="720">
 
 ### Change the language
 
@@ -379,6 +413,7 @@ The first time RetroScrap changes a system, it keeps a copy of the original list
 **The game doesn't see the save I imported**
 - Quit the game on the console before importing, then start it again.
 - The save must come from the same version of the game: a European save often doesn't work with an American or Japanese ROM.
+- Found it online? Try another one from the list. For some Game Boy Advance games, RetroScrap also offers a second variant: choose the save again and click **try the other variant**.
 - If RetroScrap warned you about the size or the format, the save probably comes from another emulator that stores it differently.
 - Your previous save is safe: open **Safety copies on this PC** and click **Put back on the console**.
 
@@ -413,6 +448,8 @@ Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed 
 - Auto scrape (`src/AutoScrap.cs`) handles four games at a time and saves the game list in small batches. Names are compared in `src/NameMatch.cs`: regions, acronyms, roman numerals and episode numbers are taken into account, and a doubtful match is refused.
 - Libretro pictures come from `thumbnails.libretro.com`, or from the project's GitHub mirror when that server doesn't answer. File lists are kept for two weeks in `%LOCALAPPDATA%\RetroScrap\libretro`.
 - Saves are found by `src/SaveFinder.cs` (file names for emulators, disc ID and `PARAM.SFO` for PSP, folder names for ports) and moved by `src/SaveManager.cs`. Nothing is overwritten or deleted before a `.zip` copy is made in `%APPDATA%\RetroScrap\saves`. Files that look like credentials are never exported from a port.
+- Online saves (`src/SaveLibrary.cs`, sources in `src/SaveSources.cs`, `src/GameFaqsArchive.cs` and `src/SaveSites.cs`) come from the [2024 copy of the GameFAQs saves](https://archive.org/details/game-faqs-saves-2024-09-05) (descriptions from [an older copy](https://archive.org/details/gamefaqs_savegames)) and other collections on Archive.org, [Zophar's Domain](https://www.zophar.net/savestates.html), [Marc Robledo's saves](https://www.marcrobledo.com/savegames/), and the GitHub collections [MattKimura/Emulator-Saves](https://github.com/MattKimura/Emulator-Saves) and [madmodder123/retropie_saves](https://github.com/madmodder123/retropie_saves). Only the few files needed are read inside the big archives (HTTP ranges, `src/RemoteZip.cs`). Wikidata gives the game's titles in other languages. `src/SaveFormats.cs` reads the formats of the old accessories (GameShark, Action Replay, DexDrive…) and `src/SaveConvert.cs` turns them into the files emulators expect. No save is included in RetroScrap.
+- [GBAtemp](https://gbatemp.net/download/categories/game-saves.88/) asks robots not to download its files, so RetroScrap only links to its pages. `src/gbatemp.tsv` is the list of their titles.
 - Videos are encoded with FFmpeg: H.264, 480 px wide, 30 fps, AAC audio. FFmpeg is not bundled: it is looked for next to the program (`tools\ffmpeg.exe`), in `%LOCALAPPDATA%\RetroScrap\tools` and in the `PATH`, or downloaded on demand from gyan.dev with its SHA-256 checksum verified (`src/Ffmpeg.cs`).
 - Settings are stored in `%APPDATA%\RetroScrap`; passwords and keys are encrypted with Windows DPAPI. Errors are logged to `%LOCALAPPDATA%\RetroScrap\retroscrap.log`.
 - WebView2 is installed on demand with Microsoft's official installer, run only if its Microsoft signature is valid (`src/WebViewRuntime.cs`).
@@ -437,9 +474,9 @@ To work on the interface in a browser: `RetroScrap.exe --serve --port 5601 --tok
 
 ## ⚖️ Legal
 
-RetroScrap is a personal project, not affiliated with or endorsed by SteamGridDB, Valve (Steam), Libretro, the Wikimedia Foundation, the Internet Archive, or the teams behind Knulli, Batocera, ROCKNIX, AmberELEC, ArkOS, RogueOS or PortMaster. All trademarks belong to their owners.
+RetroScrap is a personal project, not affiliated with or endorsed by SteamGridDB, Valve (Steam), Libretro, GameFAQs, Zophar's Domain, GBAtemp, Marc Robledo, the Wikimedia Foundation, the Internet Archive, or the teams behind Knulli, Batocera, ROCKNIX, AmberELEC, ArkOS, RogueOS or PortMaster. All trademarks belong to their owners.
 
-Game artwork, videos and descriptions belong to their owners. RetroScrap only fetches them on demand, for your personal use on your own consoles.
+Game artwork, videos and descriptions belong to their owners, and shared saves to the players who made them. RetroScrap only fetches them on demand, for your personal use on your own consoles.
 
 Use at your own risk: RetroScrap changes files on your console. It keeps a backup of each game list (`gamelist.xml.retroscrap.bak`) the first time it changes it, and asks before deleting anything.
 

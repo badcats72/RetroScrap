@@ -34,11 +34,16 @@ public static partial class NameMatch
     [GeneratedRegex(@"\b(v|ver|rev)\.?\s?\d+(\.\d+)+\b", RegexOptions.IgnoreCase)]
     private static partial Regex VersionNumber();
 
+    /// <summary>Région ou version écrite sans parenthèses à la fin : « US1.0 », « EUR », « NTSC v1.1 », « 1.0 ». Les codes comptent en majuscules : « The Last of Us » n'en a pas.</summary>
+    [GeneratedRegex(@"(?<=\w.*)(?:[\s\-]+(?:(?:USA|US|EUR|EU|PAL|NTSC|JPN|JAP|JP|UK|FRA|FR|GER|ESP|ITA)[\s\-]*(?:[vV]?\d+\.\d+)|(?:USA|EUR|PAL|NTSC|JPN)|[vV]\d+|1\.\d))+\s*$")]
+    private static partial Regex TrailingVersion();
+
     /// <summary>« Legend of Zelda, The - The Minish Cap (USA) (Rev 1) » → « The Legend of Zelda - The Minish Cap ».</summary>
     public static string Clean(string name)
     {
         var text = Tags().Replace(name, " ").Replace('_', ' ');
         text = VersionNumber().Replace(text, " ");
+        text = TrailingVersion().Replace(text.TrimEnd(), "");
         text = Spaces().Replace(text, " ").Trim(' ', '-', '.');
         var moved = TrailingArticle().Match(text);
         if (moved.Success) text = $"{moved.Groups["article"].Value} {moved.Groups["title"].Value}{moved.Groups["rest"].Value}";
@@ -139,6 +144,66 @@ public static partial class NameMatch
         }
         if (words.Any(w => IsEpisode(w.Word) && !needed.Contains(w.Word))) return false;
         return words[last].Break || last + 1 >= words.Count || AfterName.Contains(words[last + 1].Word) || IsNumber(words[last + 1].Word);
+    }
+
+    /// <summary>
+    /// Noms des versions de Pokémon en français, allemand, espagnol et italien. Les sites n'utilisent que l'anglais, et Wikidata
+    /// n'a qu'une fiche pour deux versions (« Noire et Blanche »).
+    /// </summary>
+    private static readonly Dictionary<string, string> PokemonWords = new[]
+    {
+        "red=rouge rot rote rojo rossa rosso roja", "blue=bleu bleue blau blaue azul blu", "yellow=jaune gelb gelbe amarilla amarillo gialla giallo", "gold=or goldene oro",
+        "silver=argent silber silberne plata argento", "crystal=cristal kristall cristallo", "ruby=rubis rubin rubi rubino", "sapphire=saphir zafiro zaffiro", "emerald=emeraude smaragd esmeralda smeraldo",
+        "firered=rougefeu feuerrot rojofuego rossofuoco", "leafgreen=vertfeuille blattgrun verdehoja verdefoglia", "diamond=diamant diamante", "pearl=perle perl perla",
+        "platinum=platine platin platino", "black=noire noir schwarz schwarze negra negro nera nero", "white=blanche blanc weiss weisse weiß weiße blanca blanco bianca bianco",
+        "dungeon=donjon", "mystery=mystere mundo misterioso", "explorers=explorateurs", "time=temps", "darkness=ombre", "sky=ciel", "team=equipe", "rescue=secours",
+    }.SelectMany(l => l.Split('=')[1].Split(' ').Select(w => (Word: w, English: l.Split('=')[0]))).ToDictionary(x => x.Word, x => x.English);
+
+    /// <summary>« Pokemon - Version Rouge Feu » → « pokemon firered » ; null si ce n'est pas un Pokémon, ou s'il est déjà en anglais.</summary>
+    public static string? EnglishPokemon(string name)
+    {
+        var words = Words(Clean(name)).Where(w => !StopWords.Contains(w)).ToList();
+        if (!words.Contains("pokemon")) return null;
+        var joined = string.Join(' ', words);
+        foreach (var pair in new[] { "rouge feu", "vert feuille", "rojo fuego", "verde hoja", "rosso fuoco", "verde foglia" }) joined = joined.Replace(pair, pair.Replace(" ", ""));
+        // « Or HeartGold » et « Argent SoulSilver » répètent la couleur.
+        var english = joined.Split(' ').Select(w => PokemonWords.GetValueOrDefault(w, w)).ToList();
+        if (english.Contains("heartgold")) english.Remove("gold");
+        if (english.Contains("soulsilver")) english.Remove("silver");
+        return english.SequenceEqual(words) ? null : string.Join(' ', english);
+    }
+
+    // Mots d'un titre de sauvegarde qui ne font pas partie du nom du jeu.
+    private static readonly HashSet<string> SaveWords =
+    [
+        "save", "saves", "sav", "saved", "savegame", "savegames", "savefile", "file", "files", "data", "game", "all", "full", "complete", "completed", "completo", "completion",
+        "perfect", "finished", "beaten", "clear", "cleared", "cleaned", "end", "endgame", "start", "started", "beginning", "everything", "unlocked", "with", "w", "in", "for", "on", "at", "by", "from",
+        "my", "best", "good", "nice", "new", "real", "max", "legit", "almost", "nearly", "over", "last", "final", "after", "before", "just", "only", "no", "not", "partially", "some", "raw", "eng", "english",
+        "u", "e", "j", "k", "us", "usa", "eu", "eur", "euro", "europe", "european", "jp", "jpn", "japan", "pal", "ntsc", "ds", "nds", "gba", "dsi", "dsiware", "advance", "nintendo", "x", "v", "xd", "sram", "duc", "dsv", "story", "mode", "slot",
+    ];
+
+    /// <summary>
+    /// Titre écrit par un joueur pour sa sauvegarde (« NFS ProStreet All events/cars », « GTA: Chinatown Wars (90%+ Complete) ») :
+    /// tout le nom du jeu doit s'y trouver d'un bloc, sans autre mot collé qui en ferait un autre épisode.
+    /// </summary>
+    public static bool IsSaveOf(string game, string title)
+    {
+        var wanted = string.Concat(Words(Clean(game)).Where(w => !StopWords.Contains(w)));
+        var words = Words(SearchTerm(title.Replace('_', ' ').Replace(".sav", " sav", StringComparison.OrdinalIgnoreCase))).Where(w => !StopWords.Contains(w)).ToList();
+        if (wanted.Length < 3) return false;
+        for (var start = 0; start < words.Count; start++)
+        {
+            var joined = "";
+            for (var end = start; end < words.Count && joined.Length < wanted.Length; end++)
+            {
+                joined += words[end];   // « Pro Street » = « ProStreet »
+                if (joined != wanted) continue;
+                var next = end + 1 < words.Count ? words[end + 1] : null;
+                return next is null || SaveWords.Contains(next) || (IsNumber(next) && !IsEpisode(next));
+            }
+            if (!SaveWords.Contains(words[start]) && !IsNumber(words[start])) return false;   // autre chose avant le nom : un autre jeu
+        }
+        return false;
     }
 
     // Mots qui suivent naturellement un nom de jeu dans un titre de vidéo, sans désigner un autre jeu.
