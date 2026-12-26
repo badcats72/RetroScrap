@@ -84,13 +84,13 @@ RetroScrap talks to your console with **SSH**, a standard way to reach a Linux d
 |---|---|---|---|
 | Knulli | System settings → Services | `root` | `linux` |
 | Batocera | Already on | `root` | `linux` |
-| ROCKNIX | Network settings | `root` | Shown in the system settings, **changes at every start** |
+| ROCKNIX | Network settings | `root` | `rocknix` (shown in the system settings) |
 | AmberELEC | Already on | `root` | `amberelec` (`351elec` on older versions) |
 | ArkOS / dArkOS | Options → Enable Remote Services | `ark` | `ark` |
 
 **Not found?** Open **Enter the console's login details by hand**. You only need a name and the IP address, which is shown in the console's network settings and looks like `192.168.1.42`. Leave the user and password empty if you never changed them.
 
-**Tired of typing a password?** RetroScrap can install an *SSH key* on the console: tick the box when you add it, or later use **⚙ Settings → your console → Advanced options → 🔑 Install automatically**. It's optional, but very handy on ROCKNIX. Some consoles refuse keys (Knulli and Batocera when the card is exFAT): RetroScrap tells you, and keeps using the saved password.
+**Tired of typing a password?** RetroScrap can install an *SSH key* on the console: tick the box when you add it, or later use **⚙ Settings → your console → Advanced options → 🔑 Install automatically**. It's optional. Some consoles refuse keys (Knulli and Batocera when the card is exFAT): RetroScrap tells you, and keeps using the saved password.
 
 > 🔒 Your password is encrypted with your Windows account and never leaves your PC.
 
@@ -315,7 +315,7 @@ Your current version is never touched until the new one is ready, so you can kee
 - SSH is off on the console (see [Connect my console over Wi-Fi](#connect-my-console-over-wi-fi)).
 
 **“Connection refused: wrong user, password or key”**
-Check the user and password in **⚙ Settings** (see the [default logins](#connect-my-console-over-wi-fi)). If you changed the console's password, type the new one. On ROCKNIX, the password changes at every start: [install an SSH key](#connect-my-console-over-wi-fi) to stop typing it.
+Check the user and password in **⚙ Settings** (see the [default logins](#connect-my-console-over-wi-fi)). If you changed the console's password, type the new one. On ROCKNIX, it's shown in the system settings.
 
 **“This console's SSH fingerprint has changed”**
 That's normal after reinstalling the console's system or changing its SD card. Click **Accept the new fingerprint**. If you didn't change anything, another device may be using that address: check the IP first.

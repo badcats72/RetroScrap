@@ -126,6 +126,24 @@ internal sealed class MainWindow : Form
     {
         if (WebViewRuntime.Version is null) { ShowMissing(); return; }
 
+        // Juste après une fermeture, l'affichage de la fenêtre précédente peut encore se terminer : on réessaie pendant quelques secondes.
+        const int busy = unchecked((int)0x800700AA);
+        for (var tries = 1; !IsDisposed; tries++)
+        {
+            try { await ShowView(); return; }
+            catch (System.Runtime.InteropServices.COMException e) when (e.HResult == busy && tries < 10) { Log.Info("Affichage encore occupé, nouvel essai"); }
+            catch (Exception e) when (e is WebView2RuntimeNotFoundException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                Log.Error("WebView2", e);
+                ShowMissing();
+                return;
+            }
+            await Task.Delay(500);
+        }
+    }
+
+    private async Task ShowView()
+    {
         var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         view.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = AppPaths.WebViewDir };
         Controls.Add(view);
@@ -142,12 +160,11 @@ internal sealed class MainWindow : Form
             _ = new Downloads(view.CoreWebView2);
             view.CoreWebView2.Navigate(_url);
         }
-        catch (Exception e) when (e is WebView2RuntimeNotFoundException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        catch
         {
-            Log.Error("WebView2", e);
             Controls.Remove(view);
             view.Dispose();
-            ShowMissing();
+            throw;
         }
     }
 

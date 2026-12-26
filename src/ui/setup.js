@@ -7,7 +7,7 @@ const AD = { run: 0, sshHelp: null };
 const sshHelp = () => [
   ['knulli', 'Knulli', t('Réglages système → Services → SSH. Utilisateur root, mot de passe linux.')],
   ['batocera', 'Batocera', t('SSH est déjà activé. Utilisateur root, mot de passe linux.')],
-  ['rocknix', 'ROCKNIX', t('Réglages réseau → activer SSH. Utilisateur root ; le mot de passe est affiché dans les réglages système et change à chaque démarrage.')],
+  ['rocknix', 'ROCKNIX', t('Réglages réseau → activer SSH. Utilisateur root, mot de passe rocknix (affiché dans les réglages système).')],
   ['amberelec', 'AmberELEC', t('SSH est déjà activé. Utilisateur root, mot de passe amberelec (ou 351elec sur les anciennes versions).')],
   ['darkos', 'ArkOS / dArkOS', t('Options → Enable Remote Services. Utilisateur ark, mot de passe ark.')],
 ];
@@ -136,7 +136,7 @@ function askName(draft, back) {
   const shape = shapePicker('', () => guessFor(name.value, draft.model));
   name.addEventListener('input', shape.refresh);
   const root = draft.root ? null : h('input', { placeholder: t('Ex. : {example}', { example: '/roms' }) });
-  const key = draft.hasKey ? null : h('input', { type: 'checkbox', checked: draft.passwordChanges });
+  const key = draft.hasKey ? null : h('input', { type: 'checkbox' });
   const add = h('button', { type: 'button', class: 'primary' }, t('Ajouter cette console'));
   const go = () => withFeedback(async () => {
     add.disabled = true;
@@ -152,9 +152,7 @@ function askName(draft, back) {
     h('label', { class: 'big' }, t('Donne-lui un nom'), name),
     h('div', { class: 'field' }, h('span', {}, t('Forme de la console')), shape.node),
     root ? h('label', {}, t('Dossier des ROMs sur la console'), root) : null,
-    key ? h('label', { class: 'check' }, key, ' ' + (draft.passwordChanges
-      ? t('Installer une clé SSH sur la console (conseillé : ROCKNIX change son mot de passe à chaque démarrage)')
-      : t('Installer une clé SSH sur la console (facultatif : le mot de passe est déjà enregistré)'))) : null,
+    key ? h('label', { class: 'check' }, key, ' ' + t('Installer une clé SSH sur la console (facultatif : le mot de passe est déjà enregistré)')) : null,
     h('div', { class: 'row' }, add, stepButton(t('Retour'), back)));
   name.focus();
   name.select();

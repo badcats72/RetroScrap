@@ -118,7 +118,7 @@ public static class OsPresets
     [
         new("knulli", "Knulli", "/userdata/roms", "root", "curl -s http://127.0.0.1:1234/reloadgames", "linux"),
         new("batocera", "Batocera", "/userdata/roms", "root", "curl -s http://127.0.0.1:1234/reloadgames", "linux"),
-        new("rocknix", "ROCKNIX", "/storage/roms", "root", "systemctl restart essway", ""),   // mot de passe changé à chaque démarrage, affiché dans « System Settings »
+        new("rocknix", "ROCKNIX", "/storage/roms", "root", "systemctl restart essway", "rocknix"),   // affiché et modifiable dans les réglages système, partie sécurité
         new("amberelec", "AmberELEC", "/storage/roms", "root", "systemctl restart emustation", "amberelec"),
         new("darkos", "ArkOS / dArkOS", "/roms", "ark", "sudo systemctl restart emulationstation", "ark"),
         new("rogueos", "RogueOS", "/roms", "root", "sudo systemctl restart emulationstation", ""),

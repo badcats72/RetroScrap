@@ -19,7 +19,7 @@ public sealed class ConsoleSetup(SettingsStore store, FsManager manager)
     [
         ("knulli", "root", "linux"), ("batocera", "root", "linux"),
         ("amberelec", "root", "amberelec"), ("amberelec", "root", "351elec"),   // 351elec : anciennes versions
-        ("rocknix", "root", "rocknix"),                                          // versions récentes : mot de passe changé à chaque démarrage
+        ("rocknix", "root", "rocknix"),
         ("darkos", "ark", "ark"),
     ];
 
@@ -73,7 +73,6 @@ public sealed class ConsoleSetup(SettingsStore store, FsManager manager)
         {
             id = profile.Id, os = preset.Id, osName = preset.Id == "other" ? null : preset.Name, host, user = profile.User, root = profile.SshRoot,
             name = suggested, model = profile.Model, hasKey = profile.KeyFile.Length > 0,
-            passwordChanges = preset.Id == "rocknix",   // la clé évite alors de ressaisir le mot de passe à chaque démarrage
         };
     }
 
