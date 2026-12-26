@@ -82,6 +82,13 @@ window.stage = async function (shot) {
     while (!SV.found) await wait(300);
     await wait(600);
   }
+  if (shot === 'check') {
+    // Carte de démo à part, avec des journaux inventés dans les dossiers des ports et un .chd en Zstandard.
+    await openDiag();
+    while (!DG.data) await wait(200);
+    document.querySelector('#diagList .diag-actions button:last-child').click();   // montre le journal du premier
+    document.activeElement?.blur();
+  }
   if (shot === 'settings') {
     // Le vrai dossier de la carte de démo ne doit pas apparaître dans la capture.
     for (const p of S.state.profiles) if (p.mode === 'local') p.localRoot = 'E:\\roms';

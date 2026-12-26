@@ -3,7 +3,7 @@ param([string]$Dir = (Join-Path $PSScriptRoot '..\screenshots\en'))
 Add-Type -AssemblyName System.Drawing
 
 $crops = @(
-    @{ From = 'main.png';     To = 'crop-media.png';    X = 880;  Y = 225;  W = 1130; H = 370 },
+    @{ From = 'main.png';     To = 'crop-media.png';    X = 880;  Y = 286;  W = 1130; H = 375 },
     @{ From = 'main.png';     To = 'crop-icons.png';    X = 370;  Y = 298;  W = 475;  H = 510 },
     @{ From = 'auto.png';     To = 'crop-auto.png';     X = 400;  Y = 48;   W = 1240; H = 1180 },
     @{ From = 'autorun.png';  To = 'crop-autorun.png';  X = 400;  Y = 48;   W = 1240; H = 1180 },
@@ -15,7 +15,8 @@ $crops = @(
     @{ From = 'files.png';    To = 'crop-files.png';    X = 270;  Y = 68;   W = 1500; H = 1140 },
     @{ From = 'ffmpeg.png';   To = 'crop-ffmpeg.png';   X = 400;  Y = 708;  W = 1240; H = 168 },
     @{ From = 'saves.png';    To = 'crop-saves.png';    X = 405;  Y = 128;  W = 1230; H = 1020 },
-    @{ From = 'find.png';     To = 'crop-find.png';     X = 405;  Y = 128;  W = 1230; H = 1020 }
+    @{ From = 'find.png';     To = 'crop-find.png';     X = 405;  Y = 128;  W = 1230; H = 1020 },
+    @{ From = 'check.png';    To = 'crop-check.png';    X = 380;  Y = 118;  W = 1280; H = 1040 }
 )
 
 foreach ($c in $crops) {

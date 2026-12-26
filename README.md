@@ -22,7 +22,7 @@
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
-> 🎉 **Version 1.2 is here:** a light theme, and your choice of color. Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
+> 🎉 **Version 1.3 is here:** RetroScrap now helps you find out why a game crashes. Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
 
 ---
 
@@ -33,6 +33,7 @@
 - 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window. If the Wi-Fi drops, the copy picks up where it left off.
 - 💾 **Moves your saves:** export a save to your PC, or import one from an emulator or another console.
 - 🔎 **Finds saves online:** search the saves shared by other players (100% complete, all characters…) and put one on your console in a few clicks.
+- 🩺 **Explains crashes:** a game won't start? RetroScrap reads the console's logs and tells you what went wrong.
 - 📁 **Shows your console's files:** open, add, rename, download or delete them, without taking the SD card out.
 - 🧰 **Keeps your lists tidy:** rename, hide or delete games, and hide the systems you don't use.
 
@@ -255,6 +256,26 @@ Lost your progress, or just want everything unlocked? RetroScrap can search the 
 - These saves come from other players: RetroScrap can't test them. If one doesn't work, your previous save is in **Safety copies on this PC**.
 - **Nothing in the list?** Click **Search with Google**, download a save, and drop the file onto the window. Files made by old accessories (`.duc`, `.dst`, `.gsv`, `.sps`, `.xps`, `.gme`…) are converted for you.
 
+### Find out why a game crashes
+
+A game closes right away, or never starts? RetroScrap can look for the reason. It only reads, it never changes anything.
+
+1. On the console, launch the game and let it fail. Most systems only keep the log of the **last game launched**.
+2. In RetroScrap, click the game, then **🩺 Check**. To look at everything at once, use the **🩺 Check** button at the top of the window.
+3. Read the result: what went wrong, what to do about it, and the lines of the log that show it.
+
+<img src="docs/screenshots/en/crop-check.png" alt="A port that is missing a component, with the reason and what to do" width="640">
+
+It checks:
+
+- **PortMaster ports:** the log that each port keeps in its folder. It recognizes crashes, missing components, a system that is too old, missing files, a full SD card, and more.
+- **The last game launched:** the console's own log, on Knulli, Batocera, ROCKNIX and AmberELEC. The last two only keep it while they are on, so use Wi-Fi. ArkOS doesn't keep one: only its ports are checked.
+- **Game files:** empty files, unfinished copies, missing tracks, and `.chd` files compressed in a way your emulators can't read.
+
+**Need help from someone?** Click **Copy the report** and paste it on a forum or Discord. IP addresses, e-mails and passwords are removed from it.
+
+> A game closed with **Select + Start** is listed under *Nothing serious*. That's normal: it isn't a crash.
+
 ### Rename a game
 
 Click **✎ Rename…** above the game. RetroScrap renames the file, its pictures and its saves, so you don't lose your progress.
@@ -419,6 +440,22 @@ The first time RetroScrap changes a system, it keeps a copy of the original list
 
 **“RetroScrap couldn't find where this game keeps its saves”**
 Start the game, save once, then click **↻** in the saves window. If nothing shows up, click **Choose the folder…** and pick the folder yourself.
+
+### Games that won't start
+
+**A `.chd` game doesn't open: "Unsupported compression"**
+
+The file isn't damaged, but it was compressed with *Zstandard*, a recent method that many emulators can't read yet. Compress it again on your PC with `chdman`, a free tool that comes with [MAME](https://www.mamedev.org/release.html):
+
+```
+chdman copy -i "game.chd" -o "game-fixed.chd" -c cdlz,cdzl,cdfl -hs 19584
+```
+
+Then replace the old file on the console with the new one, keeping the same name.
+
+**A game stopped working after I imported a save**
+
+Click the game, then **🩺 Check**. If the save is the problem, put the old one back from **💾 Saves → Safety copies on this PC**.
 
 ### Other questions
 

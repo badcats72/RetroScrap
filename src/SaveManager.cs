@@ -215,6 +215,10 @@ public sealed partial class SaveManager(SettingsStore store, SaveFinder finder)
         return result;
     }
 
+    /// <summary>Date du dernier import qui a remplacé une sauvegarde de ce jeu : un suspect quand il plante depuis.</summary>
+    public static DateTime? LastImport(string profileId, string system, string game) =>
+        Backups(profileId, system, game).FirstOrDefault(b => b.Reason == "import")?.Date;
+
     private static string BackupFile(string profileId, SaveScan s, string id)
     {
         var file = Path.Combine(BackupDir(profileId, s.System, s.Game), SafeName(id) + ".zip");

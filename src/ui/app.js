@@ -131,7 +131,7 @@ function renderProfiles() {
   if (S.profileId) try { localStorage.setItem('profile', S.profileId); } catch { /* stockage indisponible */ }
   $('profileShape').replaceChildren(...(profile() ? [shapeIcon(shapeOf(profile()))] : []));
   $('reload').disabled = profile()?.mode !== 'ssh';
-  $('refresh').disabled = $('openFiles').disabled = !S.profileId;
+  $('refresh').disabled = $('openFiles').disabled = $('openDiag').disabled = !S.profileId;
   document.body.classList.toggle('no-console', !S.profileId);
   renderPicker();
 }
@@ -502,6 +502,7 @@ function renderHeader() {
   $('delete').hidden = false;
   $('gameFiles').hidden = false;
   $('gameSaves').hidden = false;
+  $('gameDiag').hidden = false;
   $('toggleHidden').textContent = S.game.hidden ? t('Réafficher sur la console') : t('Masquer sur la console');
 }
 

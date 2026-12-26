@@ -19,6 +19,7 @@
     <button id="updatePill" class="auto-pill update-pill" hidden></button>
     <button id="autoPill" class="auto-pill" hidden title="Voir l'avancement du scrap automatique"></button>
     <button id="openFiles" class="ghost" title="Parcourir, ajouter, renommer ou supprimer les fichiers de la console">📁 Fichiers</button>
+    <button id="openDiag" class="ghost" title="Chercher pourquoi un jeu plante ou ne se lance pas">🩺 Analyser</button>
     <button id="reload" class="ghost" title="Demande à la console de relire ses listes de jeux">⟳ Recharger la console</button>
     <button id="openSettings" class="ghost">⚙ Paramètres</button>
   </header>
@@ -64,6 +65,7 @@
             <button id="rename" class="ghost" hidden>✎ Renommer…</button>
             <button id="gameSaves" class="ghost" hidden title="Importer, exporter ou restaurer les sauvegardes de ce jeu">💾 Sauvegardes</button>
             <button id="gameFiles" class="ghost" hidden title="Ouvrir le dossier de ce jeu dans l’explorateur">📁 Fichiers du jeu</button>
+            <button id="gameDiag" class="ghost" hidden title="Chercher pourquoi ce jeu plante ou ne se lance pas">🩺 Analyser</button>
             <button id="delete" class="ghost danger" hidden>🗑 Supprimer…</button>
           </div>
         </div>
@@ -271,6 +273,22 @@
     <div id="filesUploadSlot"></div>
     <div class="files-foot muted"><span id="filesInfo"></span> · Glisse des fichiers ou des dossiers ici pour les copier dans ce dossier.</div>
     <div class="drop-overlay"><span>Déposer dans ce dossier</span></div>
+  </dialog>
+
+  <dialog id="diagDialog" class="files diag">
+    <div class="files-head">
+      <h2>🩺 Analyse des erreurs <span id="diagOf" class="muted"></span></h2>
+      <button id="diagClose" class="ghost" type="button">Fermer</button>
+    </div>
+    <p id="diagInfo" class="diag-info muted" role="status"></p>
+    <div id="diagList" class="saves-list"></div>
+    <div class="files-foot muted">Un jeu plante ? Lance-le sur la console, laisse-le planter, puis relance l’analyse : la plupart des systèmes ne gardent que le journal du dernier jeu lancé. RetroScrap ne fait que lire, il ne change rien.</div>
+    <div class="dialog-foot">
+      <button id="diagCopy" class="ghost" type="button" title="Copie un résumé sans adresse ni mot de passe, à coller sur un forum">Copier le rapport</button>
+      <span class="spacer"></span>
+      <button id="diagAll" class="ghost" type="button">Toute la console</button>
+      <button id="diagAgain" class="primary" type="button">Relancer l’analyse</button>
+    </div>
   </dialog>
 
   <dialog id="savesDialog" class="files saves">
@@ -551,6 +569,7 @@
   <script src="/setup.js"></script>
   <script src="/auto.js"></script>
   <script src="/saves.js"></script>
+  <script src="/diag.js"></script>
   <script src="/update.js"></script>
 </body>
 </html>

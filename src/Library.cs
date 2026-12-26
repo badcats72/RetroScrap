@@ -129,7 +129,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     /// Dossiers de ports qui ne contiennent jamais de jeux : PortMaster lui-même (ses libs et son lanceur interne),
     /// les dossiers cachés et ceux mis de côté par l'utilisateur (préfixe « _ »).
     /// </summary>
-    private static bool IsNotGameFolder(string folder) =>
+    internal static bool IsNotGameFolder(string folder) =>
         folder.StartsWith('.') || folder.StartsWith('_')
         || folder.Equals("PortMaster", StringComparison.OrdinalIgnoreCase)
         || folder.Equals("libs", StringComparison.OrdinalIgnoreCase);

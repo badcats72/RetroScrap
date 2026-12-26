@@ -349,6 +349,7 @@ internal static class WebApi
         var auto = new AutoScraper(library, cache, results, videoLibrary, store, sgdb, steam, libretro, archive, wikipedia);
         var explorer = new FileExplorer(manager, library);
         var setup = new ConsoleSetup(store, manager);
+        var diagnostics = new Diagnostics(store, manager);
 
         var app = builder.Build();
         app.Lifetime.ApplicationStopping.Register(auto.Shutdown);   // fenêtre fermée pendant un scrap : on enregistre ce qui est prêt
@@ -398,6 +399,7 @@ internal static class WebApi
             ("/look.js", "look.js", "text/javascript; charset=utf-8"),
             ("/auto.js", "auto.js", "text/javascript; charset=utf-8"),
             ("/saves.js", "saves.js", "text/javascript; charset=utf-8"),
+            ("/diag.js", "diag.js", "text/javascript; charset=utf-8"),
             ("/update.js", "update.js", "text/javascript; charset=utf-8"),
             ("/i18n.js", "i18n.js", "text/javascript; charset=utf-8"),
             ("/style.css", "style.css", "text/css; charset=utf-8"),
@@ -745,6 +747,8 @@ internal static class WebApi
         app.MapPost("/api/saves/plan", (SaveImportReq req) => saves.Prepare(req.Profile, req.System, req.Game, req.Stage, req.Into, req.Flip ?? false));
         app.MapPost("/api/saves/import", (string stage) => saves.Import(stage));
         app.MapPost("/api/saves/discard", (string stage) => { saves.Discard(stage); return Results.NoContent(); });
+
+        app.MapGet("/api/diag", (string profile, string? system, string? game) => diagnostics.Check(profile, system, game));
 
         app.MapPost("/api/delete/preview", (DeleteReq req) => library.PlanDelete(req.Profile, req.System, req.Game));
         app.MapPost("/api/delete", (DeleteReq req) =>
