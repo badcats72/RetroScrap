@@ -102,13 +102,13 @@ public sealed class Gamelist
     }
 }
 
-public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manager, MediaCache cache)
+public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manager, MediaCache cache, SaveFinder saveFinder)
 {
     public static readonly (string Role, string Suffix, string Folder)[] Roles =
         [("image", "image", "images"), ("marquee", "marquee", "images"), ("fanart", "fanart", "images"), ("thumbnail", "thumb", "images"), ("video", "video", "videos")];
 
     private static readonly HashSet<string> NotSystems = new(StringComparer.OrdinalIgnoreCase)
-        { "bios", "bgm", "music", "saves", "screenshots", "themes", "tools", "backups", "backup", "decorations", "splash", "cheats", "roms", "system", "shaders", "overlays", "kodi", "lost+found" };
+        { "bios", "bgm", "music", "saves", "savestates", "savefiles", "screenshots", "themes", "tools", "backups", "backup", "decorations", "splash", "cheats", "roms", "system", "shaders", "overlays", "kodi", "lost+found" };
 
     private static readonly HashSet<string> MediaDirs = new(StringComparer.OrdinalIgnoreCase)
         { "images", "videos", "video", "media", "manuals", "downloaded_images", "downloaded_videos", "snap", "snaps", "boxart", "marquees", "wheel", "wheels", "screenshots", "fanart", "titles" };
@@ -284,14 +284,14 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     }
 
     /// <summary>Copie un fichier (ROM, script ou fichier d'un dossier de port) dans le dossier du système.</summary>
-    public void Upload(string profileId, string system, string path, Stream data)
+    public void Upload(string profileId, string system, string path, Stream data, Transfer job)
     {
         system = RelPath.Clean(system);
         var rel = RelPath.Clean(path);
         if (rel.Length == 0) throw new UserError("Nom de fichier manquant.");
         var fs = manager.Get(profileId);
         // Les ports contiennent des scripts et des programmes Linux : ils doivent rester exécutables.
-        fs.Upload(RelPath.Join(system, rel), data, IsPorts(system));
+        fs.Upload(RelPath.Join(system, rel), data, IsPorts(system), job);
         if (IsPorts(system)) _portScripts.TryRemove(profileId, out _);
     }
 
@@ -554,7 +554,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         }
 
         // Le jeu est déjà renommé : un souci sur les sauvegardes ne doit pas l'annuler.
-        try { return new RenameResult(newGame, fs.RenameSaves(system, dir, Path.GetFileNameWithoutExtension(oldFile), newName)); }
+        try { return new RenameResult(newGame, saveFinder.Rename(profileId, system, game, newName)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Renci.SshNet.Common.SshException)
         {
             throw new UserError("Jeu renommé, mais ses sauvegardes n'ont pas pu suivre ({0}). Renomme-les à la main pour les garder.", e.Message);
@@ -642,7 +642,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
             }
         }
 
-        var saves = IsPorts(system) || IsNameOnly(system) ? [] : fs.Saves(system, dir, Path.GetFileNameWithoutExtension(game), false);
+        var saves = IsPorts(system) || IsNameOnly(system) ? [] : saveFinder.OwnFiles(profileId, system, game);
         return new DeletePlan(files.Distinct().ToList(), folders, media, saves);
     }
 
@@ -666,7 +666,12 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         }
         foreach (var rel in plan.Files.Concat(plan.Media)) fs.Delete(RelPath.Join(system, rel));
         if (withFolders) foreach (var rel in plan.Folders) fs.DeleteDir(RelPath.Join(system, rel));
-        var saves = withSaves ? fs.Saves(system, RelPath.Dir(game), Path.GetFileNameWithoutExtension(game), true) : [];
+        if (withSaves)
+        {
+            var (card, _) = manager.GetSd(profileId);
+            foreach (var save in plan.Saves) card.Delete(save);
+        }
+        var saves = withSaves ? plan.Saves : [];
 
         if (IsPorts(system) && _portScripts.TryGetValue(profileId, out var cached))
             _portScripts[profileId] = cached.Where(rel => rel != game).ToList();
@@ -750,6 +755,25 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
 
     [GeneratedRegex(@"ports/([A-Za-z0-9._+\-]+?)(?=[/""'\s]|$)", RegexOptions.Multiline)]
     private static partial Regex PortDirRef();
+
+    /// <summary>
+    /// Même recherche, pour lire les sauvegardes : on y accepte un dossier partagé (Half-Life 2 et ses épisodes) et toutes les
+    /// façons de l'écrire dans le lanceur. Trop large pour une suppression, qui garde <see cref="PortFolders"/>.
+    /// </summary>
+    internal static List<string> PortSaveFolders(IConsoleFs fs, string system, string script)
+    {
+        var strict = PortFolders(fs, system, script);
+        if (strict.Count > 0) return strict;
+        var dirs = fs.List(system).Where(e => e.IsDir && !IsNotGameFolder(e.Name) && !MediaDirs.Contains(e.Name)).Select(e => e.Name).ToList();
+        var text = Encoding.UTF8.GetString(fs.Read(RelPath.Join(system, script)));
+        return PortDirRef().Matches(text).Concat(PortDirVariable().Matches(text))
+            .Select(m => dirs.FirstOrDefault(d => d.Equals(m.Groups[1].Value, StringComparison.OrdinalIgnoreCase)))
+            .OfType<string>().Distinct().ToList();
+    }
+
+    // GAMEDIR="$PORTDIR/halflife2"
+    [GeneratedRegex(@"^\s*(?:export\s+)?\w+=[""']?[^""'\n#]*/([A-Za-z0-9._+\-]+)/?[""']?;?\s*(?:#.*)?$", RegexOptions.Multiline)]
+    private static partial Regex PortDirVariable();
 
     /// <summary>Après un changement fait dans l'explorateur : la liste des ports sera relue.</summary>
     public void ForgetPortCache(string profileId) => _portScripts.TryRemove(profileId, out _);

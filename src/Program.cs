@@ -12,6 +12,8 @@ public sealed record SearchReq(string Source, string Query, string? System);
 public sealed record FilePathsReq(string Profile, List<string> Paths);
 public sealed record FileTextReq(string Profile, string Path, string Text);
 public sealed record FileNameReq(string Profile, string Path, string Name);
+public sealed record SavesReq(string Profile, string System, string Game, List<string>? Ids, string? Id, string? Path);
+public sealed record SaveImportReq(string Profile, string System, string Game, string Stage, string? Into);
 public sealed record DeleteReq(string Profile, string System, string Game, bool? Folders, bool? Saves);
 public sealed record UploadCheckReq(string Profile, string System, List<string> Paths);
 public sealed record HideReq(string Profile, string System, List<string> Games, bool Hidden);
@@ -21,7 +23,7 @@ public sealed record QueryReq(string Query);
 public sealed record ApplyReq(string Profile, string System, string Game, Dictionary<string, string?> Selections, string? Desc, string? ReleaseDate);
 public sealed record RenameReq(string Profile, string System, string Game, string NewName);
 public sealed record SettingsIn(string? SgdbKey, int MaxImageWidth);
-public sealed record ProfileIn(string? Id, string Name, string Os, string Mode, string Host, int Port, string User, string? Password, string SshRoot, string LocalRoot, string ReloadCommand, string? KeyFile);
+public sealed record ProfileIn(string? Id, string Name, string Os, string Mode, string Host, int Port, string User, string? Password, string SshRoot, string LocalRoot, string ReloadCommand, string? KeyFile, string? Shape);
 
 internal static class Program
 {
@@ -30,7 +32,12 @@ internal static class Program
     {
         var serveOnly = args.Contains("--serve");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) Log.Error("Plantage", ex); };
-        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error("Tâche en arrière-plan", e.Exception); e.SetObserved(); };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            // Restes d'une connexion coupée : déjà signalés et repris par le transfert lui-même.
+            if (!SshLink.IsLost(e.Exception.Flatten())) Log.Error("Tâche en arrière-plan", e.Exception);
+            e.SetObserved();
+        };
 
         // Une seule fenêtre à la fois : deux copies se disputeraient les réglages et le cache.
         using var single = new Mutex(true, serveOnly ? "RetroScrap-serve-" + Arg(args, "--port") : "RetroScrap-single-instance", out var first);
@@ -62,7 +69,13 @@ internal static class Program
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         };
         Application.Run(new MainWindow(url));
-        web.StopAsync().GetAwaiter().GetResult();
+        // Inutile d'attendre une recherche ou une console éteinte ; une écriture en cours, elle, doit aller au bout.
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1)))
+        {
+            try { web.StopAsync(limit.Token).GetAwaiter().GetResult(); }
+            catch (Exception e) when (e is OperationCanceledException or AggregateException) { }
+        }
+        for (var i = 0; i < 600 && WebApi.Writing > 0; i++) Thread.Sleep(100);
         return 0;
     }
 
@@ -84,8 +97,11 @@ internal static class Program
 
 internal sealed class MainWindow : Form
 {
+    private readonly string _url;
+
     public MainWindow(string url)
     {
+        _url = url;
         Text = "RetroScrap";
         Width = 1400;
         Height = 900;
@@ -94,37 +110,129 @@ internal sealed class MainWindow : Form
         BackColor = Color.FromArgb(16, 18, 24);
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
+        Load += async (_, _) => await ShowApp();
+    }
+
+    private static void Open(string address) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true });
+
+    private async Task ShowApp()
+    {
+        if (WebViewRuntime.Version is null) { ShowMissing(); return; }
+
         var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         view.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = AppPaths.WebViewDir };
         Controls.Add(view);
-
-        Load += async (_, _) =>
+        try
         {
-            try
+            await view.EnsureCoreWebView2Async();
+            view.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            // Les liens vers l'extérieur (gyan.dev, SteamGridDB…) s'ouvrent dans le navigateur habituel.
+            view.CoreWebView2.NewWindowRequested += (_, e) =>
             {
-                await view.EnsureCoreWebView2Async();
-                view.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-                // Les liens vers l'extérieur (gyan.dev, SteamGridDB…) s'ouvrent dans le navigateur habituel.
-                view.CoreWebView2.NewWindowRequested += (_, e) =>
-                {
-                    e.Handled = true;
-                    if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) && target.Scheme is "http" or "https" && !target.IsLoopback)
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target.AbsoluteUri) { UseShellExecute = true });
-                };
-                view.CoreWebView2.Navigate(url);
-            }
-            catch (Exception e) when (e is WebView2RuntimeNotFoundException or InvalidOperationException or System.Runtime.InteropServices.COMException)
-            {
-                Log.Error("WebView2", e);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
-                MessageBox.Show(this, Tr.T("L'affichage intégré n'a pas pu démarrer : RetroScrap s'ouvre dans ton navigateur. Laisse cette fenêtre ouverte pendant l'utilisation."), "RetroScrap");
-            }
+                e.Handled = true;
+                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) && target.Scheme is "http" or "https" && !target.IsLoopback) Open(target.AbsoluteUri);
+            };
+            _ = new Downloads(view.CoreWebView2);
+            view.CoreWebView2.Navigate(_url);
+        }
+        catch (Exception e) when (e is WebView2RuntimeNotFoundException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            Log.Error("WebView2", e);
+            Controls.Remove(view);
+            view.Dispose();
+            ShowMissing();
+        }
+    }
+
+    /// <summary>Le composant d'affichage de Microsoft manque sur ce PC : on propose de l'installer, ou de continuer dans le navigateur.</summary>
+    private void ShowMissing()
+    {
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1 };
+        var box = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.None };
+        var wide = LogicalToDeviceUnits(620);
+
+        Label Line(string text, float size, Color color) => new()
+        {
+            Text = text, AutoSize = true, MaximumSize = new Size(wide, 0), ForeColor = color, Font = new Font("Segoe UI", size), Margin = new Padding(0, 0, 0, LogicalToDeviceUnits(14)),
         };
+        Button Choice(string text, Color back, Action action)
+        {
+            var button = new Button
+            {
+                Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlatStyle = FlatStyle.Flat, BackColor = back, ForeColor = Color.White,
+                Font = new Font("Segoe UI", 10.5f), Padding = new Padding(LogicalToDeviceUnits(12), LogicalToDeviceUnits(6), LogicalToDeviceUnits(12), LogicalToDeviceUnits(6)),
+                Margin = new Padding(0, 0, LogicalToDeviceUnits(10), LogicalToDeviceUnits(10)), Cursor = Cursors.Hand,
+            };
+            button.FlatAppearance.BorderSize = 0;
+            button.Click += (_, _) => action();
+            return button;
+        }
+
+        var soft = Color.FromArgb(168, 175, 190);
+        var note = Line("", 10, soft);
+        var bar = new ProgressBar { Style = ProgressBarStyle.Marquee, Width = wide, Height = LogicalToDeviceUnits(6), Visible = false, Margin = new Padding(0, 0, 0, LogicalToDeviceUnits(14)) };
+        var buttons = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(wide, 0) };
+        var timer = new System.Windows.Forms.Timer { Interval = 400 };
+
+        buttons.Controls.Add(Choice(Tr.T("Installer WebView2"), Color.FromArgb(229, 56, 59), () =>
+        {
+            WebViewRuntime.StartInstall(new HttpClient());
+            timer.Start();
+        }));
+        buttons.Controls.Add(Choice(Tr.T("Page officielle"), Color.FromArgb(44, 49, 62), () => Open(WebViewRuntime.HomePage)));
+        buttons.Controls.Add(Choice(Tr.T("Continuer dans mon navigateur"), Color.FromArgb(44, 49, 62), () =>
+        {
+            Open(_url);
+            note.Text = Tr.T("RetroScrap est ouvert dans ton navigateur. Garde cette fenêtre ouverte pendant l'utilisation.");
+        }));
+        timer.Tick += async (_, _) =>
+        {
+            var state = WebViewRuntime.State;
+            buttons.Enabled = !(bar.Visible = WebViewRuntime.Busy);
+            note.Text = state.Step switch
+            {
+                "download" => Tr.T("Téléchargement depuis Microsoft…"),
+                "verify" => Tr.T("Vérification du fichier…"),
+                "install" => Tr.T("Installation… (une à deux minutes, selon la connexion)"),
+                "failed" => state.Error,
+                _ => "",
+            };
+            if (WebViewRuntime.Busy) return;
+            timer.Stop();
+            if (state.Step != "done") return;
+            Controls.Remove(page);
+            page.Dispose();
+            timer.Dispose();
+            await ShowApp();
+        };
+
+        box.Controls.AddRange([
+            Line(Tr.T("Il manque un composant de Windows"), 18, Color.White),
+            Line(Tr.T("RetroScrap s'affiche grâce à WebView2, un composant gratuit de Microsoft. Il est déjà présent sur presque tous les PC, mais pas sur celui-ci. RetroScrap peut télécharger l'installeur officiel et s'en occuper."), 11, soft),
+            buttons, bar, note]);
+        page.Controls.Add(box, 0, 0);
+        Controls.Add(page);
     }
 }
 
 internal static class WebApi
 {
+    private static int _writing;
+
+    /// <summary>Demandes en cours qui modifient une console ou les réglages.</summary>
+    public static int Writing => Volatile.Read(ref _writing);
+
+    // Envois qui ne modifient rien sur la console : on peut les abandonner à la fermeture.
+    private static readonly string[] Harmless =
+    [
+        "/api/search", "/api/google", "/api/connect", "/api/test", "/api/log", "/api/ffmpeg", "/api/video", "/api/custom", "/api/profiles",
+        "/api/scan", "/api/setup", "/api/webview", "/api/upload/check", "/api/files/check", "/api/delete/preview", "/api/saves/plan", "/api/saves/export", "/api/saves/stage", "/api/saves/discard",
+    ];
+
+    private static bool Writes(HttpRequest request) => !HttpMethods.IsGet(request.Method)
+        && !Harmless.Any(h => request.Path.Value!.StartsWith(h, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Message clair pour les erreurs courantes d'accès à la console (Wi-Fi coupé, fichier absent, droits…).</summary>
     private static UserError? Friendly(Exception e) => e switch
     {
@@ -140,6 +248,47 @@ internal static class WebApi
             => new UserError("Erreur de lecture ou d'écriture : {0}", io.Message),
         _ => null,
     };
+
+    /// <summary>Envoi d'un fichier sans limite de taille, copié au fil de l'eau (SSH.NET lit le flux de façon synchrone).</summary>
+    private static void Unlimited(HttpContext ctx)
+    {
+        var size = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (size is { IsReadOnly: false }) size.MaxRequestBodySize = null;
+        var body = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>();
+        if (body is not null) body.AllowSynchronousIO = true;
+    }
+
+    /// <summary>Envois suivis par l'interface (l'identifiant est choisi par elle). Un envoi abandonné y reste, pour être repris.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Transfer> Transfers = new();
+
+    private static async Task<IResult> ReceiveFile(HttpContext ctx, string? transfer, long? offset, Action<Stream, Transfer> send)
+    {
+        Unlimited(ctx);   // les ROMs de PS2 ou de GameCube dépassent souvent 4 Go
+        var start = offset ?? 0;
+        Transfer? before = null;
+        if (start > 0 && (transfer is null || !Transfers.TryGetValue(transfer, out before) || start < 0 || before.Done < start))
+            throw new UserError("Impossible de reprendre cet envoi : il doit repartir du début.") { Code = "restart" };
+        var job = new Transfer(ctx.Request.ContentLength + start, ctx.RequestAborted, start) 
+        {
+            Keep = transfer is not null, Boot = before?.Boot, Safe = start,
+            Patience = TimeSpan.FromMinutes(30),   // un ISO de 4 Go mérite d'attendre ; l'interface permet d'annuler
+        };
+        if (transfer is not null) Transfers[transfer] = job;
+        try
+        {
+            await Task.Run(() => send(ctx.Request.Body, job));
+            if (transfer is not null) Transfers.TryRemove(transfer, out _);
+            return Results.NoContent();
+        }
+        catch (Exception e)
+        {
+            // Si le navigateur est encore en train d'envoyer, il peut manquer notre réponse : il relira l'erreur ici.
+            job.Failure = e as UserError ?? Friendly(e) ?? new UserError("Erreur inattendue : {0} — {1}", e.GetType().Name, e.Message);
+            job.End();
+            throw;
+        }
+    }
+
     public static WebApplication Build(int port, string token)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory });
@@ -164,10 +313,14 @@ internal static class WebApi
         var archive = new ArchiveClient(http, cache);
         var videoLibrary = new VideoLibrary();
         _ = Task.Run(cache.Trim);   // remet le cache sous ses limites au démarrage
-        var library = new ConsoleLibrary(store, manager, cache);
+        var saveFinder = new SaveFinder(store, manager);
+        var saves = new SaveManager(store, saveFinder);
+        SaveManager.CleanTemp();
+        var library = new ConsoleLibrary(store, manager, cache, saveFinder);
         var results = new ResultCache();
         var auto = new AutoScraper(library, cache, results, videoLibrary, store, sgdb, steam, libretro, archive, wikipedia);
         var explorer = new FileExplorer(manager, library);
+        var setup = new ConsoleSetup(store, manager);
 
         var app = builder.Build();
         app.Lifetime.ApplicationStopping.Register(auto.Shutdown);   // fenêtre fermée pendant un scrap : on enregistre ce qui est prêt
@@ -186,6 +339,8 @@ internal static class WebApi
                 return;
             }
             Tr.Lang = ctx.Request.Headers["X-Lang"].ToString();
+            var writes = Writes(ctx.Request);
+            if (writes) Interlocked.Increment(ref _writing);
             try
             {
                 await next();
@@ -193,6 +348,7 @@ internal static class WebApi
             catch (Exception e) when (!ctx.Response.HasStarted)
             {
                 var known = e as UserError ?? Friendly(e);
+                if (ctx.RequestAborted.IsCancellationRequested) return;   // annulé dans l'interface : plus personne n'attend de réponse
                 if (known is null) Log.Error(ctx.Request.Method + " " + ctx.Request.Path, e);
                 ctx.Response.StatusCode = known is null ? 500 : 400;
                 var message = known?.Message ?? Tr.F("Erreur inattendue : {0} — {1}", e.GetType().Name, e.Message);
@@ -203,13 +359,17 @@ internal static class WebApi
                 // Réponse déjà commencée (téléchargement interrompu…) : on ne peut plus rien envoyer, on garde une trace.
                 if (e is not (OperationCanceledException or IOException)) Log.Error(ctx.Request.Method + " " + ctx.Request.Path, e);
             }
+            finally { if (writes) Interlocked.Decrement(ref _writing); }
         });
 
         foreach (var (route, file, mime) in new[]
         {
             ("/", "index.html", "text/html; charset=utf-8"),
             ("/app.js", "app.js", "text/javascript; charset=utf-8"),
+            ("/setup.js", "setup.js", "text/javascript; charset=utf-8"),
+            ("/shapes.js", "shapes.js", "text/javascript; charset=utf-8"),
             ("/auto.js", "auto.js", "text/javascript; charset=utf-8"),
+            ("/saves.js", "saves.js", "text/javascript; charset=utf-8"),
             ("/i18n.js", "i18n.js", "text/javascript; charset=utf-8"),
             ("/style.css", "style.css", "text/css; charset=utf-8"),
             ("/logo.png", "logo.png", "image/png"),
@@ -234,7 +394,7 @@ internal static class WebApi
                 logPath = Log.FilePath,
                 profiles = s.Profiles.Select(p => new
                 {
-                    p.Id, p.Name, p.Os, p.Mode, p.Host, p.Port, p.User, p.SshRoot, p.LocalRoot, p.ReloadCommand, p.KeyFile,
+                    p.Id, p.Name, p.Os, p.Mode, p.Host, p.Port, p.User, p.SshRoot, p.LocalRoot, p.ReloadCommand, p.KeyFile, p.Model, p.Shape,
                     hasPassword = p.PasswordEnc.Length > 0,
                 }),
                 libretroSystems = LibretroSystems.Names,
@@ -255,6 +415,10 @@ internal static class WebApi
 
         // ffmpeg (extraits vidéo) : état, et installation à la demande depuis gyan.dev.
         app.MapGet("/api/ffmpeg", () => Ffmpeg.Status());
+
+        // WebView2 (affichage) : ne manque que sur de rares Windows 10 ; l'interface tourne alors dans un navigateur ordinaire.
+        app.MapGet("/api/webview", () => WebViewRuntime.Status());
+        app.MapPost("/api/webview/install", () => { WebViewRuntime.StartInstall(http); return WebViewRuntime.Status(); });
         app.MapPost("/api/ffmpeg/install", () => { Ffmpeg.StartInstall(http); return Ffmpeg.Status(); });
         app.MapPost("/api/ffmpeg/recheck", () => { Ffmpeg.Refresh(); return Ffmpeg.Status(); });
 
@@ -282,7 +446,7 @@ internal static class WebApi
                 profile = new Profile();
                 store.Current.Profiles.Add(profile);
             }
-            if (profile.Host != input.Host.Trim()) profile.HostFingerprint = "";
+            if (profile.Host != input.Host.Trim() && !NetworkScan.SeenAt(input.Host.Trim(), input.Port, profile.HostFingerprint)) profile.HostFingerprint = "";
             profile.Name = input.Name.Trim();
             profile.Os = input.Os;
             profile.Mode = input.Mode == "local" ? "local" : "ssh";
@@ -293,6 +457,7 @@ internal static class WebApi
             profile.LocalRoot = input.LocalRoot.Trim();
             profile.ReloadCommand = input.ReloadCommand.Trim();
             profile.KeyFile = (input.KeyFile ?? "").Trim().Trim('"');
+            if (Profile.Shapes.Contains(input.Shape)) profile.Shape = input.Shape!;
             if (input.Password is { Length: > 0 }) profile.PasswordEnc = SettingsStore.Protect(input.Password);
             store.Save();
             manager.Forget(profile.Id);
@@ -314,12 +479,12 @@ internal static class WebApi
         {
             var profile = store.Profile(id);
             if (profile.Mode != "ssh") throw new UserError("La détection automatique se fait en Wi-Fi (SSH).");
-            manager.Forget(id);
-            var output = manager.Get(id).Exec(OsPresets.DetectScript);
+            var output = setup.Describe(profile);
             var (preset, root) = OsPresets.Detect(output, profile.Os);
             profile.Os = preset.Id;
             profile.SshRoot = root;
             profile.ReloadCommand = preset.Reload;
+            profile.Model = OsPresets.Model(output);
             store.Save();
             manager.Forget(id);
             return new { message = Tr.F("Système détecté : {0} (jeux dans {1}).", preset.Name, root), state = State() };
@@ -333,6 +498,17 @@ internal static class WebApi
             manager.Forget(id);
             return Results.NoContent();
         });
+
+        // Ajout guidé : reconnaître la console choisie, puis l'enregistrer sous un nom.
+        app.MapPost("/api/setup/identify", (IdentifyIn input) => setup.Identify(input));
+        app.MapPost("/api/setup/add", (AddConsoleIn input) =>
+        {
+            var (id, note) = setup.Add(input);
+            return new { id, note, state = State() };
+        });
+        app.MapPost("/api/profiles/{id}/key", (string id) => new { message = setup.InstallKey(id), state = State() });
+
+        app.MapPost("/api/scan", (CancellationToken cancel) => new NetworkScan(store).Run(cancel));
 
         app.MapGet("/api/drives", () => DriveInfo.GetDrives()
             .Where(d => d.IsReady && d.DriveType is DriveType.Removable or DriveType.Fixed)
@@ -447,7 +623,11 @@ internal static class WebApi
         app.MapGet("/api/info/wiki", async (string query) => await results.Get($"wiki|{query.Trim()}|{Tr.Lang}", () => wikipedia.Search(query)));
 
         app.MapPost("/api/rename", (RenameReq req) =>
-            library.Rename(req.Profile, req.System, req.Game, req.NewName));
+        {
+            var renamed = library.Rename(req.Profile, req.System, req.Game, req.NewName);
+            saves.GameRenamed(req.Profile, req.System, req.Game, renamed.Path);
+            return renamed;
+        });
 
         app.MapPost("/api/hide", (HideReq req) =>
             new { changed = library.SetHidden(req.Profile, req.System, req.Games, req.Hidden) });
@@ -472,19 +652,49 @@ internal static class WebApi
             if (download == 1)
                 ctx.Response.Headers.ContentDisposition = new System.Net.Mime.ContentDisposition { FileName = name, DispositionType = "attachment" }.ToString();
             var body = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>();
-            if (body is not null) body.AllowSynchronousIO = true;   // SSH.NET écrit le flux de façon synchrone
-            await Task.Run(() => explorer.Download(profile, path, ctx.Response.Body));
+            if (body is not null) body.AllowSynchronousIO = true;
+            // Taille annoncée : le navigateur affiche la progression, et sait si le fichier est arrivé en entier.
+            var job = new Transfer(cancel: ctx.RequestAborted) { Opened = size => ctx.Response.ContentLength = size };
+            await Task.Run(() => explorer.Download(profile, path, ctx.Response.Body, job));
         });
 
-        app.MapPost("/api/files/upload", async (HttpContext ctx, string profile, string path) =>
+        app.MapPost("/api/files/upload", (HttpContext ctx, string profile, string path, string? transfer, long? offset) =>
+            ReceiveFile(ctx, transfer, offset, (data, job) => explorer.Upload(profile, path, data, job)));
+
+        // --- Envois en cours ---
+        app.MapGet("/api/transfers", (string ids) => ids.Split(',').Where(Transfers.ContainsKey).ToDictionary(id => id, id =>
         {
-            var size = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-            if (size is { IsReadOnly: false }) size.MaxRequestBodySize = null;
-            var body = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>();
-            if (body is not null) body.AllowSynchronousIO = true;
-            await Task.Run(() => explorer.Upload(profile, path, ctx.Request.Body));
+            var job = Transfers[id];
+            return new { done = job.Done, idle = Math.Round(job.Idle), resumes = job.Resumes, error = job.Failure?.Message, code = job.Failure?.Code };
+        }));
+        app.MapPost("/api/transfers/discard", async (string id) =>
+        {
+            if (Transfers.TryRemove(id, out var job) && job.Discard is { } discard) await Task.Run(discard);
             return Results.NoContent();
         });
+
+        // --- Sauvegardes ---
+        app.MapGet("/api/saves", (string profile, string system, string game) => saves.Status(profile, system, game));
+        app.MapGet("/api/saves/progress", () => saves.Progress());
+        app.MapPost("/api/saves/folder", (SavesReq req) => { saveFinder.SetCustom(req.Profile, req.System, req.Game, req.Path); return Results.NoContent(); });
+        app.MapPost("/api/saves/export", (SavesReq req) => saves.Export(req.Profile, req.System, req.Game, req.Ids ?? []));
+        app.MapPost("/api/saves/delete", (SavesReq req) => saves.Delete(req.Profile, req.System, req.Game, req.Ids ?? []));
+        app.MapPost("/api/saves/restore", (SavesReq req) => saves.Restore(req.Profile, req.System, req.Game, req.Id ?? ""));
+        app.MapPost("/api/saves/export-backup", (SavesReq req) => saves.ExportBackup(req.Profile, req.System, req.Game, req.Id ?? ""));
+        app.MapGet("/api/saves/download", (string token) =>
+        {
+            var (stream, name) = saves.Download(token);
+            return Results.File(stream, "application/octet-stream", name);
+        });
+        app.MapPost("/api/saves/stage", async (HttpContext ctx, string stage, string path) =>
+        {
+            Unlimited(ctx);
+            await Task.Run(() => saves.Stage(stage, path, ctx.Request.Body));
+            return Results.NoContent();
+        });
+        app.MapPost("/api/saves/plan", (SaveImportReq req) => saves.Prepare(req.Profile, req.System, req.Game, req.Stage, req.Into));
+        app.MapPost("/api/saves/import", (string stage) => saves.Import(stage));
+        app.MapPost("/api/saves/discard", (string stage) => { saves.Discard(stage); return Results.NoContent(); });
 
         app.MapPost("/api/delete/preview", (DeleteReq req) => library.PlanDelete(req.Profile, req.System, req.Game));
         app.MapPost("/api/delete", (DeleteReq req) =>
@@ -493,16 +703,8 @@ internal static class WebApi
         app.MapPost("/api/upload/check", (UploadCheckReq req) =>
             new { existing = library.ExistingFiles(req.Profile, req.System, req.Paths ?? []) });
 
-        app.MapPost("/api/upload", async (HttpContext ctx, string profile, string system, string path) =>
-        {
-            // Les ROMs de PS2 ou de GameCube dépassent souvent 4 Go : pas de limite pour cet envoi.
-            var size = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
-            if (size is { IsReadOnly: false }) size.MaxRequestBodySize = null;
-            var body = ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>();
-            if (body is not null) body.AllowSynchronousIO = true;   // SSH.NET lit le flux de façon synchrone
-            await Task.Run(() => library.Upload(profile, system, path, ctx.Request.Body));
-            return Results.NoContent();
-        });
+        app.MapPost("/api/upload", (HttpContext ctx, string profile, string system, string path, string? transfer, long? offset) =>
+            ReceiveFile(ctx, transfer, offset, (data, job) => library.Upload(profile, system, path, data, job)));
 
         app.MapPost("/api/reload/{id}", (string id) => new { message = library.Reload(id) });
 

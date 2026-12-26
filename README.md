@@ -22,7 +22,7 @@
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
-> 🚧 **Preview version (0.10).** Tested on Knulli and ROCKNIX. Feedback is welcome!
+> 🎉 **Version 1.0 is here.** Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
 
 ---
 
@@ -32,7 +32,8 @@
 - 🖼️ **Adds artwork to your games:** a picture, a logo and a short video for each game, so your console's menu looks like a real game library.
 - 📝 **Adds descriptions and release dates**, found automatically.
 - 👀 **Lets you choose:** prefer to pick them yourself? See every suggestion, game by game, before anything is changed.
-- 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window.
+- 📦 **Copies games for you:** drag ROMs or PortMaster ports onto the window. If the Wi-Fi drops, the copy picks up where it left off.
+- 💾 **Moves your saves:** export a save to your PC, or import one from an emulator or another console.
 - 🧰 **Takes care of the rest:** rename, hide or delete games, and look at the files on your SD card.
 
 No account is needed to get started, and nothing is installed on your console.
@@ -48,7 +49,7 @@ No account is needed to get started, and nothing is installed on your console.
 | 📶 **Wi-Fi** or 💾 **an SD card reader** | Over Wi-Fi, the console and the PC must be on the same network. |
 | 🎬 **FFmpeg**, only for videos | A free tool. RetroScrap installs it for you in one click the first time you make a video. [More details](#set-up-videos-ffmpeg). |
 
-> ℹ️ RetroScrap's window uses **Microsoft Edge WebView2**, which is built into Windows 11 and most up-to-date Windows 10 PCs. If the window stays blank, see [the window is blank](#the-window-is-blank-or-opens-in-my-web-browser).
+> ℹ️ RetroScrap's window uses **Microsoft Edge WebView2**, which is built into Windows 11 and most up-to-date Windows 10 PCs. If it's missing, RetroScrap offers to install it for you. Nothing else is needed: no .NET, no Visual C++, no DirectX.
 >
 > ℹ️ muOS is not supported yet: it stores its pictures in a different way.
 
@@ -57,7 +58,7 @@ No account is needed to get started, and nothing is installed on your console.
 ## 🚀 Quick start
 
 1. **[Download `RetroScrap.exe`](https://github.com/badcats72/RetroScrap/releases/latest) and double-click it.** The first time, Windows may warn you ([see why](#starting-retroscrap)), and the **⚙ Settings** window opens by itself.
-2. **Add your console:** give it a name, choose its system (Knulli, ROCKNIX…), then fill in its IP address and password. See [how to connect over Wi-Fi](#connect-my-console-over-wi-fi) if you're not sure.
+2. **Add your console:** turn it on, connect it to your Wi-Fi, then click **📡 Find the console on the network automatically**. RetroScrap fills in everything it can, and you just give it a name. See [how to connect over Wi-Fi](#connect-my-console-over-wi-fi) if it isn't found.
 3. Click **✨ Auto scrape** above the game list, choose what you want (pictures, logos…) and for which systems, then click **Start**.
 4. When it's done, click **⟳ Reload the console**. Your console's menu now shows the new pictures.
 
@@ -72,28 +73,34 @@ That's it! A game wasn't found, or you'd like another picture? Click the game, t
 RetroScrap talks to your console with **SSH**, a standard way to reach a Linux device over the network.
 
 1. **Turn on Wi-Fi on the console** and connect it to the same network as your PC.
-2. **Find the console's IP address.** It's shown in the console's network settings and looks like `192.168.1.42`.
-3. **Make sure SSH is on.** It is on by default on Knulli and Batocera. On other systems, look for an option called *SSH* or *Remote services* in the network settings.
-4. In RetroScrap, open **⚙ Settings → Add a console**, choose **Wi-Fi (SSH)**, and type the IP address.
-5. Click **🔍 Detect**: RetroScrap recognises the system and fills in the folders for you.
-6. Type the password, then click **Test the connection**.
+2. **Make sure SSH is on** (see the table below).
+3. In RetroScrap, open **⚙ Settings → Add a console** and click **📡 Find the console on the network automatically**.
+4. If several consoles are found, click yours. RetroScrap tries the original user and password, recognises the system and finds the games folder. If your console has its own password, it asks you for it.
+5. Give your console a name and click **Add this console**. That's it!
 
 <img src="docs/screenshots/en/crop-settings.png" alt="Adding a console in Settings" width="720">
 
-Most systems use these default logins. RetroScrap shows the default password as a hint, but you type it yourself:
+| System | Where to turn on SSH | User | Original password |
+|---|---|---|---|
+| Knulli | System settings → Services | `root` | `linux` |
+| Batocera | Already on | `root` | `linux` |
+| ROCKNIX | Network settings | `root` | Shown in the system settings, **changes at every start** |
+| AmberELEC | Already on | `root` | `amberelec` (`351elec` on older versions) |
+| ArkOS / dArkOS | Options → Enable Remote Services | `ark` | `ark` |
 
-| System | User | Default password |
-|---|---|---|
-| Knulli, Batocera | `root` | `linux` |
-| ROCKNIX | `root` | `rocknix` |
-| AmberELEC | `root` | `351elec` |
-| ArkOS / dArkOS | `ark` | `ark` |
+**Not found?** Open **Enter the console's login details by hand**. You only need a name and the IP address, which is shown in the console's network settings and looks like `192.168.1.42`. Leave the user and password empty if you never changed them.
+
+**Tired of typing a password?** RetroScrap can install an *SSH key* on the console: tick the box when you add it, or later use **⚙ Settings → your console → Advanced options → 🔑 Install automatically**. It's optional, but very handy on ROCKNIX. Some consoles refuse keys (Knulli and Batocera when the card is exFAT): RetroScrap tells you, and keeps using the saved password.
 
 > 🔒 Your password is encrypted with your Windows account and never leaves your PC.
 
+When RetroScrap opens, it asks which console you want. It only connects to the one you choose.
+
+Each console has a small icon: *horizontal*, *vertical*, *clamshell*, *dual screen*, *slider* or *other*. RetroScrap guesses it from the console's name or model; you can change it in **⚙ Settings**.
+
 ### Use the SD card instead of Wi-Fi
 
-No Wi-Fi? Put the console's SD card in your PC. In **⚙ Settings**, add a console, choose **SD card plugged into the PC**, and pick the card's `roms` folder (for example `E:\roms`).
+No Wi-Fi? Put the console's SD card in your PC. In **⚙ Settings → Add a console**, click **💾 The SD card is in the PC**. RetroScrap looks for the card's games folder; you can also type it (for example `E:\roms`).
 
 Everything works the same way. When you're done, use **Eject** in Windows before removing the card, then put it back in the console.
 
@@ -138,7 +145,7 @@ RetroScrap works through the games on its own and shows each result. You can kee
 
 To cut and shrink video clips, RetroScrap uses **[FFmpeg](https://ffmpeg.org/)**, a free and widely used video tool. It isn't included in RetroScrap, so it's needed only if you want videos.
 
-**The easy way:** the first time you open the **Video** box (or in **⚙ Settings → Image sources → Videos (FFmpeg)**), click **Install FFmpeg**. RetroScrap downloads the official Windows build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (about 120 MB), checks that the file isn't damaged, and keeps only `ffmpeg.exe` (in `%LOCALAPPDATA%\RetroScrap\tools`). It takes one or two minutes.
+**The easy way:** the first time you open the **Video** box (or in **⚙ Settings → Tools**), click **Install FFmpeg**. RetroScrap downloads the official Windows build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (about 120 MB), checks that the file isn't damaged, and keeps only `ffmpeg.exe` (in `%LOCALAPPDATA%\RetroScrap\tools`). It takes one or two minutes.
 
 **Prefer to install it yourself?** Any of these works. Then click **Check again** in RetroScrap:
 
@@ -194,7 +201,31 @@ With the SD card, simply put the card back in the console and turn it on.
 - If a file already exists on the console, RetroScrap asks whether to replace it.
 - Then click **⟳ Reload the console** so the new games appear.
 
+**Weak or slow Wi-Fi?** Just leave it running. If the console drops off the network, RetroScrap waits and carries on from the same point as soon as it's back, even in the middle of a 4 GB file. After 30 minutes without an answer, the copy pauses: click **Resume** when the console is back.
+
 ![Dropping games onto the list](docs/screenshots/en/upload.png)
+
+### Import, export or restore a save
+
+Click a game, then **💾 Saves**. The window lists everything the game has saved on the console: the game's own save, save states, a PSP save, or the save folder of a PortMaster port.
+
+<img src="docs/screenshots/en/crop-saves.png" alt="Saves window: import, export and safety copies" width="640">
+
+**Export:** click **Export** next to a save. It goes to your *Downloads* folder: a single file you can use in an emulator, or a `.zip` when there are several files.
+
+**Import:**
+1. **Quit the game on the console first.** A running game writes its old save back when it closes.
+2. Click **Import a save…**, or drop the file, folder or `.zip` onto the window.
+3. RetroScrap shows what will be copied and what it replaces. Check it, then click **Import**.
+
+You don't need to rename anything: `Pokemon Gold (Europe).sav` takes the name and extension your console expects for the game you opened.
+
+**Changed your mind?** Before replacing or deleting a save, RetroScrap keeps a copy on your PC. Open **Safety copies on this PC** and click **Put back on the console**. The last 10 copies are kept for each game.
+
+- **From one console to another:** export on the first, choose the second at the top of the window, open the same game and import the `.zip`.
+- **PSP:** import the whole save folder (its name looks like `ULES00000`).
+- **PortMaster ports:** each port keeps its saves in its own way. If RetroScrap doesn't find them, click **Choose the folder…** and show it where they are.
+- **Save states** only work with the emulator that made them. To move a game to another device, prefer the game's own save.
 
 ### Rename a game
 
@@ -236,9 +267,9 @@ Move the mouse over any system and click **✕** to hide it, or **＋** to show 
 
 Steam, Wikipedia, Archive.org and the Libretro picture library work without an account. For more logos and artwork, add a free SteamGridDB key:
 
-1. Sign in on [steamgriddb.com](https://www.steamgriddb.com/) (with a Steam account).
-2. Open your profile **Preferences → API** and copy your key.
-3. Paste it in RetroScrap: **⚙ Settings → Image sources → SteamGridDB API key**, then click **Test the key**.
+1. In RetroScrap, open **⚙ Settings → Image sources** and click **🔑 Get my free key**. The [right page](https://www.steamgriddb.com/profile/preferences/api) opens in your web browser.
+2. Sign in with your Steam account and copy your key.
+3. Paste it in **SteamGridDB API key**, then click **Test the key**.
 
 ### Change the language
 
@@ -248,7 +279,7 @@ Steam, Wikipedia, Archive.org and the Libretro picture library work without an a
 
 ## 🆘 Something went wrong?
 
-Most problems have a simple fix. If yours isn't listed, **⚙ Settings → Image sources → Error log** opens the folder of RetroScrap's log file (`retroscrap.log`): attach it when you report a problem.
+Most problems have a simple fix. If yours isn't listed, **⚙ Settings → Tools → Error log** opens the folder of RetroScrap's log file (`retroscrap.log`): attach it when you report a problem.
 
 ### Starting RetroScrap
 
@@ -256,11 +287,10 @@ Most problems have a simple fix. If yours isn't listed, **⚙ Settings → Image
 RetroScrap isn't signed with a paid certificate, so Windows SmartScreen doesn't know it yet. Click **More info**, then **Run anyway**.
 
 **My antivirus blocks RetroScrap or FFmpeg**
-Some antivirus programs distrust new programs. Allow `RetroScrap.exe` (and `ffmpeg.exe` if needed) in your antivirus, then start it again. If FFmpeg was removed, reinstall it from **⚙ Settings → Image sources**.
+Some antivirus programs distrust new programs. Allow `RetroScrap.exe` (and `ffmpeg.exe` if needed) in your antivirus, then start it again. If FFmpeg was removed, reinstall it from **⚙ Settings → Tools**.
 
-#### The window is blank, or opens in my web browser
-
-RetroScrap's window needs **Microsoft Edge WebView2**. If it's missing, RetroScrap opens in your web browser instead (keep the small RetroScrap window open while you use it). To fix it for good, install the **Evergreen Bootstrapper** from [Microsoft's WebView2 page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), then restart RetroScrap.
+**“A Windows component is missing”**
+RetroScrap's window needs **Microsoft Edge WebView2**, a free Microsoft component that a few PCs don't have. Click **Install WebView2**: RetroScrap downloads the official installer, checks that it's signed by Microsoft, and runs it. You can also get it yourself from [Microsoft's page](https://developer.microsoft.com/microsoft-edge/webview2/consumer/), or click **Continue in my browser** (keep the RetroScrap window open while you use it).
 
 **“RetroScrap is already open”**
 Only one RetroScrap window can run at a time. Look for it in the taskbar.
@@ -269,21 +299,24 @@ Only one RetroScrap window can run at a time. Look for it in the taskbar.
 
 **“Can't reach 192.168.x.x”**
 - The console is off, asleep, or not connected to Wi-Fi: wake it up and check its network settings.
-- Its IP address changed (this happens after a restart): check it again in the console's network settings and update it in **⚙ Settings**. Tip: your router's settings usually let you give the console a fixed address (*DHCP reservation*).
+- Its IP address changed (this happens after a restart): open **⚙ Settings → Add a console** and search again. RetroScrap recognises your console and saves its new address. Tip: your router's settings usually let you give the console a fixed address (*DHCP reservation*).
 - The console and the PC aren't on the same network. Guest Wi-Fi networks often block devices from talking to each other.
 - SSH is off on the console (see [Connect my console over Wi-Fi](#connect-my-console-over-wi-fi)).
 
 **“Connection refused: wrong user, password or key”**
-Check the user and password in **⚙ Settings** (see the [default logins](#connect-my-console-over-wi-fi)). If you changed the console's password, type the new one.
+Check the user and password in **⚙ Settings** (see the [default logins](#connect-my-console-over-wi-fi)). If you changed the console's password, type the new one. On ROCKNIX, the password changes at every start: [install an SSH key](#connect-my-console-over-wi-fi) to stop typing it.
 
 **“This console's SSH fingerprint has changed”**
 That's normal after reinstalling the console's system or changing its SD card. Click **Accept the new fingerprint**. If you didn't change anything, another device may be using that address: check the IP first.
 
 **“The connection to the console was lost”**
-The console went to sleep or left the Wi-Fi in the middle of a task. Wake it up and try again. During long copies, turn off the console's sleep mode.
+The console went to sleep or left the Wi-Fi for too long. Wake it up and try again. During long copies, turn off the console's sleep mode.
+
+**My console isn't in the search results**
+Only devices with SSH turned on, on the same network as the PC, can be found. Wake the console up and search again. If it still doesn't show up, enter its IP address by hand.
 
 **“Detect” says the system isn't recognised**
-Choose the system yourself in the **System** list. If it isn't there, pick **Other** and fill in the ROMs folder under **Advanced options**.
+In **⚙ Settings**, open your console's **Advanced options** and choose the system in the **System** list. If it isn't there, pick **Other** and fill in the ROMs folder.
 
 ### Videos
 
@@ -330,16 +363,27 @@ Copy the key again from [your SteamGridDB preferences](https://www.steamgriddb.c
 **I want to undo my changes**
 The first time RetroScrap changes a system, it keeps a copy of the original list as `gamelist.xml.retroscrap.bak` in that system's folder. To go back, open **📁 Files**, delete `gamelist.xml` and rename the backup to `gamelist.xml`.
 
+### Saves
+
+**The game doesn't see the save I imported**
+- Quit the game on the console before importing, then start it again.
+- The save must come from the same version of the game: a European save often doesn't work with an American or Japanese ROM.
+- If RetroScrap warned you about the size or the format, the save probably comes from another emulator that stores it differently.
+- Your previous save is safe: open **Safety copies on this PC** and click **Put back on the console**.
+
+**“RetroScrap couldn't find where this game keeps its saves”**
+Start the game, save once, then click **↻** in the saves window. If nothing shows up, click **Choose the folder…** and pick the folder yourself.
+
 ### Other questions
 
 **Does RetroScrap take space on my PC?**
 It keeps downloaded pictures and videos so they load faster next time: at most 1 GB of pictures and 1 GB of videos. **⚙ Settings → Image sources → Clear the cache** empties it. Nothing on your consoles is affected.
 
 **Where are my settings? How do I start from scratch?**
-Settings are in `%APPDATA%\RetroScrap`, and the cache, log and FFmpeg in `%LOCALAPPDATA%\RetroScrap`. Close RetroScrap and delete these folders to start fresh.
+Settings are in `%APPDATA%\RetroScrap`, and the cache, log and FFmpeg in `%LOCALAPPDATA%\RetroScrap`. Close RetroScrap and delete these folders to start fresh. The [safety copies of your saves](#import-export-or-restore-a-save) are in `%APPDATA%\RetroScrap\saves`: keep that folder if you may need them.
 
 **How do I uninstall RetroScrap?**
-Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed.
+Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed on your PC. If you let RetroScrap install an SSH key on a console, you can remove it there too: it's the line ending with `RetroScrap` in `~/.ssh/authorized_keys`.
 
 ---
 
@@ -352,11 +396,15 @@ Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed.
 
 - A single Windows program (C#/.NET 10). Its window shows a local web interface (WebView2) that only listens on `127.0.0.1` and is protected by a random token.
 - The console is reached over SSH/SFTP ([SSH.NET](https://github.com/sshnet/SSH.NET)), or as a plain folder when the SD card is in the PC.
+- Adding a console: `src/NetworkScan.cs` looks for devices with SSH on the local network, then `src/ConsoleSetup.cs` recognises the system. The factory logins published by each system are tried once, only on the console you picked. The optional SSH key (ed25519) is created in `%APPDATA%\RetroScrap\ssh`.
+- Transfers (`src/SshTransfer.cs`) reopen a dropped connection by themselves and go on from the last block confirmed by the console.
 - Pictures go to `images/` and videos to `videos/` in each system folder; `gamelist.xml` is updated in place.
 - Auto scrape (`src/AutoScrap.cs`) handles four games at a time and saves the game list in small batches. Names are compared in `src/NameMatch.cs`: regions, acronyms, roman numerals and episode numbers are taken into account, and a doubtful match is refused.
 - Libretro pictures come from `thumbnails.libretro.com`, or from the project's GitHub mirror when that server doesn't answer. File lists are kept for two weeks in `%LOCALAPPDATA%\RetroScrap\libretro`.
+- Saves are found by `src/SaveFinder.cs` (file names for emulators, disc ID and `PARAM.SFO` for PSP, folder names for ports) and moved by `src/SaveManager.cs`. Nothing is overwritten or deleted before a `.zip` copy is made in `%APPDATA%\RetroScrap\saves`. Files that look like credentials are never exported from a port.
 - Videos are encoded with FFmpeg: H.264, 480 px wide, 30 fps, AAC audio. FFmpeg is not bundled: it is looked for next to the program (`tools\ffmpeg.exe`), in `%LOCALAPPDATA%\RetroScrap\tools` and in the `PATH`, or downloaded on demand from gyan.dev with its SHA-256 checksum verified (`src/Ffmpeg.cs`).
 - Settings are stored in `%APPDATA%\RetroScrap`; passwords and keys are encrypted with Windows DPAPI. Errors are logged to `%LOCALAPPDATA%\RetroScrap\retroscrap.log`.
+- WebView2 is installed on demand with Microsoft's official installer, run only if its Microsoft signature is valid (`src/WebViewRuntime.cs`).
 - Interface texts live in `src/ui/i18n.js` and server messages in `src/Tr.Texts.cs` (French text as the key, then English, German, Spanish, Portuguese, Italian).
 
 ### Building

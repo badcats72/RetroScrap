@@ -10,6 +10,7 @@
   <header class="top">
     <div class="brand"><img src="/logo.png" alt="RetroScrap"></div>
     <div class="console-picker">
+      <span id="profileShape"></span>
       <select id="profile" aria-label="Console"></select>
       <span id="status" class="status"></span>
     </div>
@@ -47,7 +48,8 @@
     <section class="col detail" aria-label="Jeu sélectionné">
       <div id="empty" class="empty">
         <img class="empty-logo" src="/icon.png" alt="">
-        <p>Choisis un jeu dans la liste pour modifier ses images, sa vidéo et sa description.</p>
+        <p id="emptyText">Choisis un jeu dans la liste pour modifier ses images, sa vidéo et sa description.</p>
+        <div id="picker" class="picker" hidden></div>
       </div>
 
       <div id="game" class="game" hidden>
@@ -59,6 +61,7 @@
           <div class="row">
             <button id="toggleHidden" class="ghost"></button>
             <button id="rename" class="ghost" hidden>✎ Renommer…</button>
+            <button id="gameSaves" class="ghost" hidden title="Importer, exporter ou restaurer les sauvegardes de ce jeu">💾 Sauvegardes</button>
             <button id="gameFiles" class="ghost" hidden title="Ouvrir le dossier de ce jeu dans l’explorateur">📁 Fichiers du jeu</button>
             <button id="delete" class="ghost danger" hidden>🗑 Supprimer…</button>
           </div>
@@ -155,8 +158,10 @@
 
   <div id="toast" class="toast" role="status" hidden></div>
 
+  <div id="downloads" class="downloads" role="status" hidden></div>
+
   <div id="uploadBox" class="upload" role="status" hidden>
-    <div class="upload-row"><span id="uploadText"></span><button id="uploadCancel" class="ghost small" type="button">Annuler</button></div>
+    <div class="upload-row"><span id="uploadText"></span><button id="uploadResume" class="small" type="button" hidden>Reprendre</button><button id="uploadCancel" class="ghost small" type="button">Annuler</button></div>
     <div class="upload-track"><div id="uploadBar"></div></div>
     <div id="uploadInfo" class="muted"></div>
   </div>
@@ -267,6 +272,60 @@
     <div class="drop-overlay"><span>Déposer dans ce dossier</span></div>
   </dialog>
 
+  <dialog id="savesDialog" class="files saves">
+    <div class="files-head">
+      <h2>💾 Sauvegardes <span id="savesGame" class="muted"></span></h2>
+      <button id="savesClose" class="ghost" type="button">Fermer</button>
+    </div>
+
+    <div id="savesMain" class="saves-view">
+      <div id="savesRunning" class="saves-warning" hidden>⚠ Un jeu est lancé sur la console. Quitte-le avant d’importer : en se fermant, il réécrirait son ancienne sauvegarde.</div>
+      <div class="row">
+        <span id="savesImportRow" class="row">
+          <label class="primary button">Importer une sauvegarde…<input id="savesFile" type="file" multiple hidden></label>
+          <label id="savesDirLabel" class="ghost button" title="Pour les jeux qui sauvegardent dans un dossier (PSP, ports)">Importer un dossier…<input id="savesDir" type="file" webkitdirectory hidden></label>
+        </span>
+        <button id="savesExportAll" class="ghost" type="button">Tout exporter</button>
+        <span class="spacer"></span>
+        <button id="savesRefresh" class="ghost" type="button" title="Relire les sauvegardes de la console" aria-label="Relire les sauvegardes de la console">↻</button>
+      </div>
+      <h3>Sur la console</h3>
+      <div id="savesList" class="saves-list"></div>
+      <div id="savesCustom" class="saves-custom muted" hidden><span id="savesCustomPath"></span> <button id="savesForget" class="link" type="button">Oublier ce dossier</button></div>
+      <details id="savesBackupsBox" hidden>
+        <summary id="savesBackupsTitle"></summary>
+        <div id="savesBackups" class="saves-list"></div>
+      </details>
+      <div class="files-foot muted">Glisse ici une sauvegarde, un dossier ou un .zip pour l’importer.
+        <button id="savesElsewhere" class="link" type="button">La sauvegarde est rangée ailleurs ?</button></div>
+    </div>
+
+    <div id="savesPlan" class="saves-view" hidden>
+      <h3>Vérifie avant d’importer</h3>
+      <div id="savesPlanBody" class="saves-plan"></div>
+      <div class="actions">
+        <button id="savesPlanBack" class="ghost" type="button">Annuler</button>
+        <button id="savesConfirm" class="primary" type="button">Importer</button>
+      </div>
+    </div>
+
+    <div id="savesPick" class="saves-view" hidden>
+      <h3>Dans quel dossier ce jeu range-t-il ses sauvegardes ?</h3>
+      <div id="savesCrumbs" class="crumbs"></div>
+      <div id="savesFolders" class="files-list"></div>
+      <div class="actions">
+        <button id="savesPickBack" class="ghost" type="button">Annuler</button>
+        <button id="savesPickOk" class="primary" type="button">Choisir ce dossier</button>
+      </div>
+    </div>
+
+    <div id="savesProgress" class="saves-progress" hidden>
+      <span id="savesProgressText"></span>
+      <div class="upload-track"><div id="savesProgressBar"></div></div>
+    </div>
+    <div class="drop-overlay"><span>Déposer pour importer</span></div>
+  </dialog>
+
   <dialog id="viewer" class="viewer">
     <form method="dialog">
       <h2 id="viewerTitle"></h2>
@@ -287,6 +346,7 @@
         <div class="tabs" role="tablist">
           <button type="button" class="tab on" data-tab="consoles">Consoles</button>
           <button type="button" class="tab" data-tab="sources">Sources d'images</button>
+          <button type="button" class="tab" data-tab="tools">Outils</button>
         </div>
       </div>
 
@@ -297,13 +357,39 @@
             <button type="button" id="pNew" class="ghost add">＋ Ajouter une console</button>
           </aside>
 
-          <section class="console-form">
+          <section id="addView" class="console-form" hidden>
+            <h3>Ajouter une console</h3>
+            <div id="addStep" class="stack"></div>
+            <details id="addManual" class="advanced">
+              <summary>Entrer manuellement les identifiants de la console</summary>
+              <div class="stack">
+                <div class="form-grid">
+                  <label>Nom de la console<input id="mName" placeholder="Ex. : RG35XX Plus"></label>
+                  <label>Adresse IP<input id="mHost" placeholder="Ex. : 192.168.1.42" autocomplete="off"></label>
+                  <label>Utilisateur<input id="mUser" placeholder="root (ou ark sur ArkOS)" autocomplete="off"></label>
+                  <label>Mot de passe<input id="mPassword" type="password" placeholder="Ex. : linux sur Knulli" autocomplete="off"></label>
+                </div>
+                <p class="muted hint">L'adresse IP est affichée dans les réglages réseau de la console. Laisse l'utilisateur et le mot de passe vides si tu ne les as jamais changés : RetroScrap essaie ceux d'origine.</p>
+                <details class="advanced">
+                  <summary>Options avancées</summary>
+                  <div class="form-grid">
+                    <label><span>Clé SSH <span class="muted">(facultatif)</span></span><input id="mKey" placeholder="C:\Users\…\.ssh\id_ed25519" autocomplete="off"></label>
+                    <label>Port SSH<input id="mPort" type="number" min="1" max="65535" placeholder="22"></label>
+                    <label class="full">Dossier des ROMs sur la console<input id="mRoot" placeholder="Trouvé tout seul (ex. : /userdata/roms)"></label>
+                  </div>
+                </details>
+                <div class="row form-actions">
+                  <button type="button" id="mAdd" class="primary">Ajouter cette console</button>
+                  <button type="button" id="mForce" class="ghost" hidden>Enregistrer quand même</button>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <section id="editView" class="console-form">
             <label class="big">Nom de la console<input id="pName" placeholder="Ex. : RG35XX Plus"></label>
-            <p class="muted hint">Choisis le système de la console (ou indique son IP et clique sur « Détecter ») : les dossiers, l'utilisateur et la commande de rechargement se remplissent tout seuls.</p>
+            <div id="pShapes" class="field"></div>
             <div class="form-grid">
-              <label>Système
-                <div class="row nowrap"><select id="pOs"></select><button type="button" id="pDetect" class="ghost" title="Se connecter à la console pour reconnaître son système">🔍 Détecter</button></div>
-              </label>
               <label>Connexion
                 <select id="pMode">
                   <option value="ssh">Wi-Fi (SSH)</option>
@@ -314,14 +400,22 @@
 
             <div id="sshFields" class="stack">
               <div class="form-grid">
-                <label>Adresse IP<input id="pHost" placeholder="192.168.1.xx"></label>
-                <label>Utilisateur<input id="pUser" autocomplete="off"></label>
+                <label class="full">Adresse IP
+                  <div class="row nowrap"><input id="pHost" placeholder="Ex. : 192.168.1.42"><button type="button" id="pScan" class="ghost" title="Chercher les consoles allumées sur le réseau">📡 Chercher</button></div>
+                </label>
+                <label>Utilisateur<input id="pUser" placeholder="root (ou ark sur ArkOS)" autocomplete="off"></label>
                 <label>Mot de passe<input id="pPassword" type="password" autocomplete="off"></label>
-                <label><span>Clé SSH <span class="muted">(facultatif)</span></span><input id="pKey" placeholder="C:\Users\…\.ssh\id_ed25519" autocomplete="off"></label>
               </div>
+              <div id="scanList" class="scan-list" hidden></div>
               <details class="advanced">
                 <summary>Options avancées</summary>
                 <div class="form-grid">
+                  <label class="full">Système
+                    <div class="row nowrap"><select id="pOs"></select><button type="button" id="pDetect" class="ghost" title="Se connecter à la console pour reconnaître son système">🔍 Détecter</button></div>
+                  </label>
+                  <label class="full"><span>Clé SSH <span class="muted">(facultatif)</span></span>
+                    <div class="row nowrap"><input id="pKey" placeholder="C:\Users\…\.ssh\id_ed25519" autocomplete="off"><button type="button" id="pInstallKey" class="ghost" title="Crée une clé et l'installe sur la console, pour s'y connecter sans mot de passe">🔑 Installer automatiquement</button></div>
+                  </label>
                   <label>Port SSH<input id="pPort" type="number" min="1" max="65535"></label>
                   <label>Dossier des ROMs sur la console<input id="pRoot"></label>
                   <label class="full">Commande de rechargement<input id="pReload"></label>
@@ -350,7 +444,11 @@
           <label class="big">Clé API SteamGridDB
             <input id="sgdbKey" type="password" autocomplete="off">
           </label>
-          <div class="row"><button type="button" id="testSgdb" class="ghost">Tester la clé</button></div>
+          <div class="row">
+            <a id="getSgdb" class="button" href="https://www.steamgriddb.com/profile/preferences/api" target="_blank" rel="noopener">🔑 Obtenir ma clé gratuite</a>
+            <button type="button" id="testSgdb" class="ghost">Tester la clé</button>
+          </div>
+          <p class="muted">La page de ta clé s'ouvre dans ton navigateur : connecte-toi avec ton compte Steam, copie la clé, puis colle-la ici.</p>
           <p class="muted">Steam, Libretro, Wikipédia et Archive.org fonctionnent sans compte.</p>
           <div class="cache-box">
             <div>
@@ -358,10 +456,6 @@
               <div id="cacheInfo" class="muted">…</div>
             </div>
             <button type="button" id="clearCache" class="ghost danger">Vider le cache</button>
-          </div>
-          <div class="ffmpeg-settings">
-            <b>Vidéos (FFmpeg)</b>
-            <div id="ffmpegSettingsBox" class="ffmpeg-box"></div>
           </div>
           <p class="muted credits">Icônes de systèmes : thème <b>es-theme-xmb-fcamod</b> de jovemlcxx (CC BY-NC-SA 4.0), réduites pour RetroScrap.</p>
 
@@ -371,6 +465,20 @@
               <input id="maxWidth" type="number" min="0" max="4096" step="10">
             </label>
           </details>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="tools" hidden>
+        <div class="stack">
+          <p class="muted">RetroScrap fonctionne sur un PC neuf : .NET, Visual C++ et DirectX ne sont pas nécessaires. Seuls ces deux outils gratuits peuvent manquer.</p>
+          <div class="ffmpeg-settings">
+            <b>Affichage de l'application (Microsoft WebView2)</b>
+            <div id="webviewBox" class="ffmpeg-box"></div>
+          </div>
+          <div class="ffmpeg-settings">
+            <b>Vidéos (FFmpeg)</b>
+            <div id="ffmpegSettingsBox" class="ffmpeg-box"></div>
+          </div>
           <div class="about row">
             <span class="muted">RetroScrap <span id="appVersion"></span></span>
             <div class="spacer"></div>
@@ -388,6 +496,9 @@
 
   <script src="/i18n.js"></script>
   <script src="/app.js"></script>
+  <script src="/shapes.js"></script>
+  <script src="/setup.js"></script>
   <script src="/auto.js"></script>
+  <script src="/saves.js"></script>
 </body>
 </html>

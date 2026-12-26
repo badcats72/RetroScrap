@@ -28,6 +28,10 @@ public sealed class Profile
     public string SshRoot { get; set; } = "/roms";
     public string LocalRoot { get; set; } = "";
     public string ReloadCommand { get; set; } = "";
+    public string Model { get; set; } = "";            // modèle annoncé par la console, s'il est connu
+    public string Shape { get; set; } = "";            // forme choisie par l'utilisateur ; vide = devinée (ui/shapes.js)
+
+    public static readonly string[] Shapes = ["horizontal", "vertical", "clamshell", "dual", "slider", "other"];
 }
 
 public sealed class AppSettings
@@ -113,8 +117,8 @@ public static class OsPresets
     [
         new("knulli", "Knulli", "/userdata/roms", "root", "curl -s http://127.0.0.1:1234/reloadgames", "linux"),
         new("batocera", "Batocera", "/userdata/roms", "root", "curl -s http://127.0.0.1:1234/reloadgames", "linux"),
-        new("rocknix", "ROCKNIX", "/storage/roms", "root", "systemctl restart essway", "rocknix"),
-        new("amberelec", "AmberELEC", "/storage/roms", "root", "systemctl restart emustation", "351elec"),
+        new("rocknix", "ROCKNIX", "/storage/roms", "root", "systemctl restart essway", ""),   // mot de passe changé à chaque démarrage, affiché dans « System Settings »
+        new("amberelec", "AmberELEC", "/storage/roms", "root", "systemctl restart emustation", "amberelec"),
         new("darkos", "ArkOS / dArkOS", "/roms", "ark", "sudo systemctl restart emulationstation", "ark"),
         new("rogueos", "RogueOS", "/roms", "root", "sudo systemctl restart emulationstation", ""),
         new("other", "Autre", "/roms", "root", "", ""),
@@ -131,7 +135,27 @@ public static class OsPresets
         "cat /etc/os-release 2>/dev/null; echo; " +
         "for d in /userdata/roms /storage/roms /roms /roms2 /mnt/mmc/ROMS /mnt/sdcard/ROMS; do [ -d \"$d\" ] && echo \"RS_DIR=$d\"; done; " +
         "[ -d /mnt/mmc/MUOS ] && echo RS_MUOS; " +
-        "[ -e /usr/bin/batocera-version ] && echo RS_BATOCERA; true";
+        "[ -e /usr/bin/batocera-version ] && echo RS_BATOCERA; " +
+        "[ -r /proc/device-tree/model ] && echo \"RS_MODEL=$(tr -d '\\000' < /proc/device-tree/model)\"; " +
+        "[ -r /boot/boot/batocera.board ] && echo \"RS_BOARD=$(head -n 1 /boot/boot/batocera.board)\"; true";
+
+    private static readonly string[] Brands = ["anbernic", "powkiddy", "odroid", "gkd", "game kiddy", "retroid", "miyoo", "trimui", "ayn", "magicx"];
+
+    /// <summary>Modèle annoncé par la console ; Knulli et Batocera donnent parfois un nom de carte plus parlant (« rg34xx-sp »).</summary>
+    public static string Model(string output)
+    {
+        string Line(string key) => output.Split('\n').FirstOrDefault(l => l.StartsWith(key))?[key.Length..].Trim('\0', ' ', '\r') ?? "";
+        var (model, board) = (Line("RS_MODEL="), Line("RS_BOARD="));
+        if (IsBranded(model)) return model;
+        if (board.StartsWith("rg", StringComparison.OrdinalIgnoreCase) && board.Any(char.IsDigit)) board = board.ToUpperInvariant();
+        else if (IsBranded(board)) board = System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(board.Replace('-', ' '));
+        else return model.Length < 60 ? model : model[..60];
+        return board.Length < 40 ? board : "";
+    }
+
+    /// <summary>Vrai si ce modèle est un nom que l'utilisateur reconnaîtra, et pas celui d'une puce.</summary>
+    public static bool IsBranded(string model) =>
+        model.Length is > 0 and < 40 && (Brands.Any(b => model.Contains(b, StringComparison.OrdinalIgnoreCase)) || model.StartsWith("RG"));
 
     public static (OsPreset Preset, string Root) Detect(string output, string current)
     {
@@ -152,7 +176,7 @@ public static class OsPresets
             : dirs.Contains("/storage/roms") ? Get("rocknix")
             : dirs.Contains("/roms") ? Get(current is "darkos" or "rogueos" ? current : "darkos")
             : null;
-        if (preset is null) throw new UserError("Système non reconnu : choisis-le dans la liste.");
+        if (preset is null) throw new UserError("Système non reconnu : choisis-le dans la liste.") { Code = "unknown-os" };
 
         var root = dirs.Contains(preset.Root) ? preset.Root : dirs.FirstOrDefault() ?? preset.Root;
         return (preset, root);

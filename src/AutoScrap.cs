@@ -200,7 +200,7 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
 
     private static bool ConnectionLost(Exception e) => e is Renci.SshNet.Common.SshConnectionException
         or Renci.SshNet.Common.SshOperationTimeoutException or System.Net.Sockets.SocketException or DirectoryNotFoundException
-        or UserError { Code: "unreachable" };
+        or UserError { Code: "unreachable" or "connection-lost" };
 
     /// <summary>Jeux incomplets des systèmes choisis (ni les jeux masqués, ni les scripts utilitaires des ports).</summary>
     private List<Work> List(Job job)

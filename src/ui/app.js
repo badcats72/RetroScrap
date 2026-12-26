@@ -121,20 +121,46 @@ const q = (params) => new URLSearchParams(params).toString();
 /* --- Consoles, systèmes, jeux --- */
 
 function renderProfiles() {
+  // Aucune console n'est ouverte d'office : chercher à joindre une console éteinte ferait attendre à chaque lancement.
+  if (!profile()) S.profileId = null;
   const select = $('profile');
-  select.replaceChildren(...S.state.profiles.map((p) => h('option', { value: p.id }, p.name)));
-  if (!S.state.profiles.some((p) => p.id === S.profileId)) S.profileId = S.state.profiles[0]?.id ?? null;
+  select.replaceChildren(
+    ...(S.profileId ? [] : [h('option', { value: '' }, t('Choisis une console…'))]),
+    ...S.state.profiles.map((p) => h('option', { value: p.id }, p.name)));
   select.value = S.profileId ?? '';
-  try { localStorage.setItem('profile', S.profileId ?? ''); } catch { /* stockage indisponible */ }
+  if (S.profileId) try { localStorage.setItem('profile', S.profileId); } catch { /* stockage indisponible */ }
+  $('profileShape').replaceChildren(...(profile() ? [shapeIcon(shapeOf(profile()))] : []));
   $('reload').disabled = profile()?.mode !== 'ssh';
+  $('refresh').disabled = $('openFiles').disabled = !S.profileId;
+  document.body.classList.toggle('no-console', !S.profileId);
+  renderPicker();
+}
+
+/** Accueil : une carte par console ; la dernière utilisée est présélectionnée (Entrée l'ouvre). */
+function renderPicker() {
+  $('picker').hidden = !!S.profileId;
+  $('emptyText').textContent = S.profileId ? t('Choisis un jeu dans la liste pour modifier ses images, sa vidéo et sa description.')
+    : S.state.profiles.length ? t('Quelle console veux-tu ouvrir ?') : t('Aucune console pour l’instant : ajoute la tienne.');
+  if (S.profileId) { $('picker').replaceChildren(); return; }
+  let last = null;
+  try { last = localStorage.getItem('profile'); } catch { /* stockage indisponible */ }
+  const cards = S.state.profiles.map((p) => h('button', { type: 'button', class: 'pitem shaped' + (p.id === last ? ' last' : ''), onclick: () => openConsole(p.id) },
+    shapeIcon(shapeOf(p)), h('b', {}, p.name || t('Sans nom')), h('span', { title: consoleDetails(p) }, consoleDetails(p))));
+  $('picker').replaceChildren(...cards, h('button', { type: 'button', class: 'ghost add', onclick: () => { $('openSettings').click(); fillProfile(null); } }, '＋ ' + t('Ajouter une console')));
+  if (!document.querySelector('dialog[open]')) $('picker').querySelector('.last')?.focus();
+}
+
+function openConsole(id) {
+  S.pending = {};
+  S.profileId = id;
+  renderProfiles();
+  loadSystems();
 }
 
 function needsSetup(p) {
-  if (!p) return t('Ajoute une console dans les Paramètres.');
   if (p.mode === 'local') return p.localRoot ? null : t('Indique le dossier de la carte SD dans les Paramètres.');
   if (!p.host) return t('Indique l’adresse IP de cette console dans les Paramètres.');
-  if (p.os === 'auto') return t('Ouvre les Paramètres et clique sur « Détecter » pour reconnaître le système de cette console.');
-  if (!p.hasPassword && !p.keyFile) return t('Saisis le mot de passe SSH (ou une clé) de cette console dans les Paramètres.');
+  if (!p.hasPassword && !p.keyFile && p.os !== 'auto') return t('Saisis le mot de passe SSH (ou une clé) de cette console dans les Paramètres.');
   return null;
 }
 
@@ -145,6 +171,11 @@ async function loadSystems() {
   S.systems = [];
   $('games').replaceChildren();
   const box = $('systems');
+  if (!profile()) {
+    setStatus('');
+    box.replaceChildren();
+    return;
+  }
   const missing = needsSetup(profile());
   if (missing) {
     setStatus(missing, 'bad');
@@ -153,14 +184,23 @@ async function loadSystems() {
   }
   setStatus(t('Connexion…'));
   box.replaceChildren(h('div', { class: 'loading' }, t('Chargement…')));
+  const wanted = S.profileId;
   try {
-    S.systems = await api('/api/systems?' + q({ profile: S.profileId }));
+    // Console enregistrée sans avoir pu être jointe : son système est reconnu à la première connexion.
+    if (profile().mode === 'ssh' && profile().os === 'auto') {
+      const { state } = await api(`/api/profiles/${wanted}/detect`, {});
+      S.state = state;
+    }
+    const systems = await api('/api/systems?' + q({ profile: wanted }));
+    if (S.profileId !== wanted) return;   // une autre console a été choisie entre-temps
+    S.systems = systems;
     setStatus(profile().mode === 'ssh' ? t('Connecté à {host}', { host: profile().host }) : t('Carte SD : {path}', { path: profile().localRoot }), 'ok');
     renderSystems();
     const visible = S.systems.filter(systemVisible);
     const first = visible.find((s) => s.id.toLowerCase() === 'ports') ?? visible[0];
     if (first) selectSystem(first);
   } catch (error) {
+    if (S.profileId !== wanted) return;
     setStatus(t('Non connecté'), 'bad');
     const changedKey = error.code === 'hostkey';
     box.replaceChildren(h('div', { class: 'error-box' }, error.message,
@@ -461,6 +501,7 @@ function renderHeader() {
   $('rename').hidden = false;
   $('delete').hidden = false;
   $('gameFiles').hidden = false;
+  $('gameSaves').hidden = false;
   $('toggleHidden').textContent = S.game.hidden ? t('Réafficher sur la console') : t('Masquer sur la console');
 }
 
@@ -965,24 +1006,28 @@ async function rename(newName) {
 /* --- Paramètres --- */
 
 let editing = null;
+let editShape = null;   // choix de la forme dans la fiche ouverte
 let consolesChanged = false;
 
 function fillSettings() {
   const s = S.state.settings;
   $('sgdbKey').value = '';
   $('sgdbKey').placeholder = s.hasSgdbKey ? '●●●●●●●● ' + t('(enregistrée)') : t('À saisir');
+  $('getSgdb').classList.toggle('primary', !s.hasSgdbKey);
   $('maxWidth').value = s.maxImageWidth;
   const target = S.state.profiles.find((p) => p.id === editing) ?? profile() ?? S.state.profiles[0];
   fillProfile(target ?? null);
 }
 
 const osPreset = (id) => S.state.osPresets.find((p) => p.id === id);
+/** « Knulli · 192.168.1.42 », ou « Carte SD · E:\\roms ». */
+const consoleDetails = (p) => p.mode === 'local' ? `${t('Carte SD')} · ${p.localRoot || t('dossier à indiquer')}` : `${osName(p.os)} · ${p.host || t('IP à renseigner')}`;
 const osName = (id) => (id === 'auto' ? t('Système à détecter') : id === 'other' ? t('Autre') : osPreset(id)?.name ?? id);
 
 /** Liste des consoles à gauche de l'écran Paramètres ; « null » = nouvelle console en cours de création. */
 function renderProfileList() {
   const items = S.state.profiles.map((p) => h('button', {
-    type: 'button', class: 'pitem' + (p.id === editing ? ' on' : ''),
+    type: 'button', class: 'pitem shaped' + (p.id === editing ? ' on' : ''),
     onclick: () => withFeedback(async () => {
       if (p.id === editing) return null;
       await saveAll();
@@ -990,11 +1035,11 @@ function renderProfileList() {
       return null;
     }),
   },
+    shapeIcon(shapeOf(p)),
     h('b', {}, p.name || t('Sans nom')),
-    h('span', {}, `${osName(p.os)} · ${p.mode === 'local' ? t('carte SD') : p.host || t('IP à renseigner')}`)));
-  if (!editing) items.push(h('button', { type: 'button', class: 'pitem on' }, h('b', {}, $('pName').value || t('Nouvelle console')), h('span', {}, t('pas encore enregistrée'))));
+    h('span', { title: consoleDetails(p) }, consoleDetails(p))));
   $('pList').replaceChildren(...items);
-  $('pDelete').hidden = !editing;
+  $('pNew').classList.toggle('on', !editing);
 }
 
 /** Remplit d'office ce qui est connu pour ce système : dossier des jeux, utilisateur, rechargement. */
@@ -1012,7 +1057,7 @@ function applyPreset(os) {
 function updatePasswordHint() {
   const saved = S.state.profiles.find((p) => p.id === editing)?.hasPassword;
   const hint = osPreset($('pOs').value)?.passwordHint;
-  $('pPassword').placeholder = saved ? '●●●●●●●● ' + t('(enregistré)') : hint ? t('Par défaut sur {os} : {hint}', { os: osName($('pOs').value), hint }) : t('À saisir');
+  $('pPassword').placeholder = saved ? '●●●●●●●● ' + t('(enregistré)') : hint ? t('Par défaut sur {os} : {hint}', { os: osName($('pOs').value), hint }) : t('Ex. : linux sur Knulli');
 }
 
 /** Connexion à la console pour reconnaître son système ; met le profil à jour. */
@@ -1027,9 +1072,53 @@ async function detectOs() {
   return result.message;
 }
 
+/** Cherche les consoles allumées sur le réseau ; cliquer sur l'une d'elles remplit son adresse. */
+async function scanNetwork() {
+  const list = $('scanList');
+  $('pScan').disabled = true;
+  list.hidden = false;
+  list.replaceChildren(h('p', { class: 'muted' }, t('Recherche sur le réseau… (quelques secondes)')));
+  try {
+    const found = await api('/api/scan', {});
+    list.replaceChildren(...found.map((f) => h('button', { type: 'button', class: 'pitem', onclick: () => withFeedback(() => useFound(f)) },
+      h('b', {}, f.profileName ?? (f.name || t('Appareil sans nom'))),
+      h('span', {}, [f.host + (f.port === 22 ? '' : ':' + f.port), f.profileName ? f.name : '', f.os ? osName(f.os) : '',
+        f.moved ? t('nouvelle adresse de cette console') : f.profileId ? t('déjà enregistrée') : ''].filter(Boolean).join(' · ')))));
+    list.append(h('p', { class: 'muted' }, found.length
+      ? t('Ta console n’est pas dans la liste ? Vérifie que le Wi-Fi et SSH sont activés dans ses réglages, puis relance la recherche.')
+      : t('Aucune console trouvée. Vérifie qu’elle est allumée, sur le même réseau que ce PC, et que SSH est activé dans ses réglages.')));
+  } catch (error) {
+    list.hidden = true;
+    throw error;
+  } finally { $('pScan').disabled = false; }
+}
+
+async function useFound(found) {
+  if (found.profileId && found.profileId !== editing) {
+    // Console déjà enregistrée : on ouvre sa fiche au lieu d'en créer une deuxième.
+    if (editing) await saveAll();
+    fillProfile(S.state.profiles.find((p) => p.id === found.profileId));
+  }
+  $('pHost').value = found.host;
+  $('pPort').value = found.port;
+  if (found.os && $('pOs').value === 'auto') {
+    $('pOs').value = found.os;
+    applyPreset(found.os);
+  }
+  $('scanList').hidden = true;
+  return found.profileId && !found.moved ? '' : t('Adresse {ip} reprise. Complète le mot de passe si besoin, puis enregistre.', { ip: found.host });
+}
+
+/** Sans console : l'ajout guidé (setup.js) ; sinon, la fiche de la console. */
 function fillProfile(p) {
   editing = p?.id ?? null;
+  $('editView').hidden = !p;
+  $('addView').hidden = !!p;
+  if (!p) startAdding(); else stopAdding();
+  $('scanList').hidden = true;
   $('pName').value = p?.name ?? '';
+  editShape = shapePicker(p?.shape ?? '', () => guessFor($('pName').value, p?.model));
+  $('pShapes').replaceChildren(h('span', {}, t('Forme de la console')), editShape.node);
   $('pOs').value = p?.os ?? 'auto';
   $('pMode').value = p?.mode ?? 'ssh';
   $('pHost').value = p?.host ?? '';
@@ -1057,20 +1146,21 @@ async function saveAll() {
   S.state = await api('/api/settings', {
     json: { sgdbKey: $('sgdbKey').value || null, maxImageWidth: Number($('maxWidth').value) || 0 },
   });
-  if (editing || $('pName').value.trim()) {
-    const before = new Set(S.state.profiles.map((p) => p.id));
+  if (editing) {
     S.state = await api('/api/profiles', {
       json: {
         id: editing, name: $('pName').value || 'Console', os: $('pOs').value, mode: $('pMode').value,
         host: $('pHost').value, port: Number($('pPort').value) || 22, user: $('pUser').value,
         password: $('pPassword').value || null, sshRoot: $('pRoot').value,
         localRoot: $('pLocal').value, reloadCommand: $('pReload').value, keyFile: $('pKey').value,
+        shape: editShape.value(),
       },
     });
-    editing = editing ?? S.state.profiles.find((p) => !before.has(p.id))?.id ?? null;
     consolesChanged = true;
+    fillSettings();
+  } else {
+    $('sgdbKey').value = '';
   }
-  fillSettings();
   renderProfiles();
 }
 
@@ -1085,10 +1175,7 @@ async function withFeedback(action) {
 
 $('profile').addEventListener('change', (e) => {
   if (!confirmDiscard()) { e.target.value = S.profileId; return; }
-  S.pending = {};
-  S.profileId = e.target.value;
-  renderProfiles();
-  loadSystems();
+  openConsole(e.target.value);
 });
 $('refresh').addEventListener('click', () => { if (confirmDiscard()) { S.pending = {}; loadSystems(); } });
 $('reload').addEventListener('click', () => withFeedback(async () => (await api('/api/reload/' + S.profileId, {})).message));
@@ -1174,28 +1261,31 @@ function showTab(name) {
   document.querySelectorAll('#settings .pane').forEach((p) => { p.hidden = p.dataset.pane !== name; });
 }
 document.querySelectorAll('#settings .tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
-$('pName').addEventListener('input', () => { if (!editing) renderProfileList(); });
 
 $('openSettings').addEventListener('click', async () => {
   fillSettings();
   showTab('consoles');
   loadCacheInfo();
   loadFfmpeg();
+  loadWebview();
   $('settings').showModal();
   const drives = await api('/api/drives').catch(() => []);
   $('drives').replaceChildren(...drives.map((d) => h('option', { value: d })));
 });
 $('settings').addEventListener('close', () => {
+  if ($('settings').open) return;   // rouverts avant que cet évènement n'arrive : ne pas interrompre un ajout en cours
+  stopAdding();
   if (consolesChanged) loadSystems();
   consolesChanged = false;
 });
 $('pMode').addEventListener('change', updateModeFields);
+$('pName').addEventListener('input', () => editShape?.refresh());
 $('pOs').addEventListener('change', (e) => applyPreset(e.target.value));
 $('pDetect').addEventListener('click', () => withFeedback(detectOs));
+$('pScan').addEventListener('click', () => withFeedback(scanNetwork));
 $('pNew').addEventListener('click', () => withFeedback(async () => {
   await saveAll();
   fillProfile(null);
-  $('pName').focus();
   return null;
 }));
 
@@ -1215,7 +1305,19 @@ $('pTest').addEventListener('click', () => withFeedback(async () => {
   await saveAll();
   return detected + (await api('/api/connect/' + editing, {})).message;
 }));
+$('pInstallKey').addEventListener('click', () => withFeedback(async () => {
+  $('pInstallKey').disabled = true;
+  try {
+    await saveAll();
+    const { message, state } = await api(`/api/profiles/${editing}/key`, {});
+    S.state = state;
+    fillProfile(S.state.profiles.find((p) => p.id === editing));
+    return message;
+  } finally { $('pInstallKey').disabled = false; }
+}));
 $('saveSettings').addEventListener('click', () => withFeedback(async () => {
+  // Une console saisie à la main puis validée avec ce bouton est ajoutée aussi.
+  if (!editing && $('mHost').value.trim()) { await saveAll(); return addManually(); }
   const detected = needsDetection() ? await detectOs() : '';
   await saveAll();
   $('settings').close();
@@ -1241,14 +1343,9 @@ $('testSgdb').addEventListener('click', () => withFeedback(async () => {
     ...S.state.libretroSystems.map((name) => h('option', { value: name }, name)),
   );
   $('appVersion').textContent = S.state.version;
-  try { S.profileId = localStorage.getItem('profile'); } catch { /* stockage indisponible */ }
   renderProfiles();
   // Premier lancement : on ouvre directement l'ajout d'une console.
-  if (!S.state.profiles.length) {
-    $('openSettings').click();
-    return;
-  }
-  await loadSystems();
+  if (!S.state.profiles.length) $('openSettings').click();
 })().catch((error) => setStatus(error.message, 'bad'));
 
 /* --- Cache --- */
@@ -1305,61 +1402,210 @@ function formatDuration(seconds) {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
+const STALLED = 6;             // secondes sans réponse avant de le dire
+const SMALL_FILE = 2_000_000;  // en dessous, plusieurs fichiers partent en même temps
+const stalledText = (seconds) => t('La console ne répond plus : reprise automatique dès son retour ({time}).', { time: formatDuration(seconds) });
+
 function showUpload() {
   const box = $('uploadBox');
   if (!upload) { box.hidden = true; return; }
   const host = $('files').open ? $('filesUploadSlot') : document.body;
   if (box.parentNode !== host) host.append(box);
   box.classList.toggle('inline', host !== document.body);
-  const { files, index, sent, total, started } = upload;
-  const current = files[index];
-  const done = files.slice(0, index).reduce((n, f) => n + f.file.size, 0) + sent;
-  const speed = done / Math.max(1, (Date.now() - started) / 1000);
+  const { files, total, active, pause } = upload;
+  const jobs = [...active];
+  const done = upload.sentBytes + jobs.reduce((n, job) => n + job.done, 0);
+  const idle = jobs.length ? Math.min(...jobs.map((job) => job.idle)) : 0;
+
+  // Débit des 20 dernières secondes utiles : une coupure ou un passage lent ne fausse pas l'estimation.
+  const now = Date.now();
+  if (idle < STALLED && !pause) upload.moving += (now - upload.tick) / 1000;
+  upload.tick = now;
+  const samples = upload.samples;
+  samples.push({ at: upload.moving, done });
+  while (samples.length > 2 && upload.moving - samples[1].at > 20) samples.shift();
+  const span = upload.moving - samples[0].at;
+  const speed = span > 0 ? Math.max(0, done - samples[0].done) / span : 0;
+  const eta = upload.moving >= 2 && speed > 0 ? ' · ' + t('reste environ {time}', { time: formatDuration((total - done) / speed) }) : '';
+
   box.hidden = false;
-  $('uploadText').textContent = t('Envoi vers {target} · fichier {i}/{n} : {file}', { target: upload.label, i: index + 1, n: files.length, file: current?.rel ?? '' });
-  // Estimation lissée par le débit moyen depuis le début ; affichée après 2 s pour éviter un chiffre fantaisiste.
-  const elapsed = (Date.now() - started) / 1000;
-  const eta = elapsed >= 2 && speed > 0 ? ' · ' + t('reste environ {time}', { time: formatDuration((total - done) / speed) }) : '';
-  $('uploadInfo').textContent = `${megabytes(done)} / ${megabytes(total)} · ${megabytes(speed)}/s${eta}`;
+  box.classList.toggle('waiting', !!pause || idle >= STALLED);
+  $('uploadResume').hidden = !pause;
+  $('uploadText').textContent = t('Envoi vers {target} · fichier {i}/{n} : {file}', { target: upload.label, i: Math.min(upload.sentCount + 1, files.length), n: files.length, file: jobs[0]?.item.rel ?? '' });
+  $('uploadInfo').textContent = pause ? t('En pause : la console ne répond plus. Ce qui est envoyé est gardé : rallume-la ou rapproche-la du Wi-Fi, puis clique sur Reprendre.')
+    : idle >= STALLED ? stalledText(idle)
+    : `${megabytes(done)} / ${megabytes(total)} · ${megabytes(speed)}/s${eta}`;
   $('uploadBar').style.width = `${total ? Math.min(100, (done / total) * 100) : 100}%`;
 }
 
-function sendFile(item, url) {
+/* --- Téléchargements : annoncés dans l'application, en bas à droite (voir Downloads.cs) --- */
+
+const webview = window.chrome?.webview;   // absent quand la page est ouverte dans un navigateur ordinaire
+const downloads = new Map();
+
+/** L'encart d'un téléchargement : mis à jour sur place, pour ne pas clignoter ni perdre un clic pendant la progression. */
+function downloadCard(d) {
+  const running = d.state === 'running';
+  if (d.cardState !== d.state) {
+    const send = (action) => () => webview.postMessage({ action, id: d.id });
+    const close = () => { downloads.delete(d.id); renderDownloads(); };
+    const card = h('div', { class: `download ${d.state}${d.card ? '' : ' fresh'}` },
+      h('b', {}, `${running ? '⬇' : d.state === 'done' ? '✅' : '⚠'} ${d.name}`),
+      running ? h('div', { class: 'upload-track' }, d.bar = h('div')) : null,
+      h('div', { class: 'upload-row' },
+        d.info = h('span', { class: 'muted' }, d.state === 'done' ? t('Enregistré dans tes Téléchargements') : t('Téléchargement interrompu. Recommence.')),
+        running ? h('button', { type: 'button', class: 'ghost small', onclick: send('cancel') }, t('Annuler')) : null,
+        d.state === 'done' ? h('button', { type: 'button', class: 'small', onclick: send('show') }, t('Ouvrir le dossier')) : null,
+        running ? null : h('button', { type: 'button', class: 'ghost small', title: t('Fermer'), onclick: close }, '✕')));
+    card.addEventListener('animationend', () => card.classList.remove('fresh'));
+    d.card = card;
+    d.cardState = d.state;
+  }
+  if (running) {
+    d.info.textContent = `${fileSize(d.received)}${d.total > 0 ? ' / ' + fileSize(d.total) : ''}`;
+    d.bar.style.width = `${d.total > 0 ? Math.min(100, (d.received / d.total) * 100) : 0}%`;
+  }
+  return d.card;
+}
+
+function renderDownloads() {
+  const box = $('downloads');
+  const host = topLayerHost();
+  if (box.parentNode !== host) host.append(box);
+  const cards = [...downloads.values()].filter((d) => d.shown).map(downloadCard);
+  box.hidden = !cards.length;
+  // Au-dessus de l'encart d'envoi quand les deux sont affichés.
+  const other = $('uploadBox');
+  box.style.bottom = `${18 + (!other.hidden && !other.classList.contains('inline') ? other.offsetHeight + 10 : 0)}px`;
+  if (cards.length !== box.children.length || cards.some((card, i) => box.children[i] !== card)) box.replaceChildren(...cards);
+}
+
+webview?.addEventListener('message', ({ data }) => {
+  if (data?.type !== 'download') return;
+  const known = downloads.get(data.id);
+  const download = Object.assign(known ?? {}, data);
+  if (!known) {
+    downloads.set(data.id, download);
+    // Un petit fichier arrive aussitôt : inutile de faire clignoter sa progression.
+    setTimeout(() => { download.shown = true; if (downloads.has(data.id)) renderDownloads(); }, 400);
+  }
+  if (data.state === 'cancelled') downloads.delete(data.id);
+  if (data.state === 'done') {
+    setTimeout(function hide() {
+      if ($('downloads').matches(':hover')) { setTimeout(hide, 2000); return; }
+      downloads.delete(data.id);
+      renderDownloads();
+    }, 10_000);
+  }
+  renderDownloads();
+});
+// La notification suit la fenêtre du dessus : dans une fenêtre fermée elle serait invisible, derrière une autre, non cliquable.
+for (const event of ['close', 'toggle']) document.addEventListener(event, () => { if (downloads.size) renderDownloads(); }, true);
+
+const transferState = (ids) => api('/api/transfers?' + q({ ids: ids.join(',') })).catch(() => ({}));
+
+/** Demande au serveur ce que la console a vraiment reçu (et non ce que l'application a lu sur le disque). */
+async function pollUpload() {
+  const run = upload;
+  if (!run) return;
+  const jobs = [...run.active];
+  const states = jobs.length ? await transferState(jobs.map((job) => job.id)) : {};
+  if (upload !== run) return;
+  for (const job of jobs) {
+    const state = states[job.id];
+    if (!state || !run.active.has(job) || run.pause) continue;
+    Object.assign(job, { done: state.done, idle: state.idle, resumes: state.resumes });
+  }
+  showUpload();
+}
+
+function sendFile(job, url) {
   return new Promise((resolve, reject) => {
+    const fail = (message, code) => reject(Object.assign(new Error(message), { code }));
     const xhr = new XMLHttpRequest();
-    upload.xhr = xhr;
-    xhr.open('POST', url);
+    job.xhr = xhr;
+    job.idle = 0;
+    xhr.open('POST', `${url}&${q({ transfer: job.id, ...(job.done ? { offset: job.done } : {}) })}`);
     xhr.setRequestHeader('X-Lang', LANG);
-    xhr.upload.onprogress = (e) => { upload.sent = e.loaded; showUpload(); };
     xhr.onload = () => {
       if (xhr.status < 300) return resolve();
-      let message = t('Erreur {n}', { n: xhr.status });
-      try { message = JSON.parse(xhr.responseText).error ?? message; } catch { /* réponse vide */ }
-      reject(new Error(message));
+      let answer = {};
+      try { answer = JSON.parse(xhr.responseText); } catch { /* réponse vide */ }
+      fail(answer.error ?? t('Erreur {n}', { n: xhr.status }), answer.code);
     };
-    xhr.onerror = () => reject(new Error(t('Connexion interrompue pendant l’envoi.')));
-    xhr.onabort = () => reject(new Error(t('Envoi annulé.')));
-    xhr.send(item.file);
+    xhr.onerror = async () => {
+      // Le serveur a pu refuser le fichier avant de l'avoir lu en entier : la raison est gardée dans le suivi.
+      const state = (await transferState([job.id]))[job.id];
+      fail(state?.error ?? t('Connexion interrompue pendant l’envoi.'), state?.code);
+    };
+    xhr.onabort = () => fail(t('Envoi annulé.'), 'cancelled');
+    xhr.send(job.done ? job.item.file.slice(job.done) : job.item.file);
   });
 }
 
-/** Envoie les fichiers un par un, avec l'encart de progression. */
-async function transferFiles(files, label, urlFor) {
-  upload = { files, label, index: 0, sent: 0, total: files.reduce((n, f) => n + f.file.size, 0), started: Date.now(), xhr: null };
-  let sentCount = 0;
-  let failure = null;
-  try {
-    for (; upload.index < files.length; upload.index++) {
-      upload.sent = 0;
+/**
+ * Envoie un fichier jusqu'au bout. Le serveur attend longtemps le retour de la console ; ensuite, on propose de reprendre.
+ * Dans tous les cas on repart de ce qui est sûrement sur la carte, jamais de zéro.
+ */
+async function sendWhole(run, job, url) {
+  for (let restarts = 0; ;) {
+    try { return await sendFile(job, url); }
+    catch (error) {
+      if (run.failure) throw error;
+      if (!['restart', 'connection-lost', 'unreachable'].includes(error.code)) throw error;
+      job.done = (await transferState([job.id]))[job.id]?.done ?? 0;
+      if (error.code === 'restart' && restarts++ < 20) continue;
+      if (run.failure) { discardTransfer(job); throw error; }
+      run.pause ??= Promise.withResolvers();
       showUpload();
-      await sendFile(files[upload.index], urlFor(files[upload.index]));
-      sentCount++;
+      try { await run.pause.promise; }
+      catch (reason) { discardTransfer(job); throw reason; }
     }
-  } catch (error) { failure = error; }
+  }
+}
+
+/** Efface de la console le début d'un fichier qu'on ne terminera pas. */
+const discardTransfer = (job) => api('/api/transfers/discard?' + q({ id: job.id }), { method: 'POST' }).catch(() => {});
+
+/** Envoie les fichiers dans l'ordre, avec l'encart de progression ; les petits partent à plusieurs, les gros un par un. */
+async function transferFiles(files, label, urlFor, lanes) {
+  const run = upload = {
+    files, label, total: files.reduce((n, f) => n + f.file.size, 0),
+    active: new Set(), sentCount: 0, sentBytes: 0, resumes: 0, pause: null, failure: null,
+    moving: 0, tick: Date.now(), samples: [{ at: 0, done: 0 }],
+  };
+  const stop = (error) => {
+    if (run.failure) return;
+    run.failure = error;
+    run.pause?.reject(error);
+    for (const job of run.active) job.xhr?.abort();
+  };
+  run.cancel = () => stop(Object.assign(new Error(t('Envoi annulé.')), { code: 'cancelled' }));
+  const timer = setInterval(pollUpload, 700);
+  const tasks = new Set();
+  let next = 0;
+  while (!run.failure && (next < files.length || tasks.size)) {
+    const item = files[next];
+    const small = item && item.file.size <= SMALL_FILE && [...run.active].every((job) => job.item.file.size <= SMALL_FILE);
+    if (!item || (tasks.size && !(small && tasks.size < lanes)) || run.pause) { await Promise.race(tasks); continue; }
+    next++;
+    const job = { id: crypto.randomUUID(), item, done: 0, idle: 0, resumes: 0, xhr: null };
+    run.active.add(job);
+    showUpload();
+    const task = sendWhole(run, job, urlFor(item))
+      .then(() => { run.sentCount++; run.sentBytes += item.file.size; }, stop)
+      .finally(() => { run.active.delete(job); run.resumes = Math.max(run.resumes, job.resumes); tasks.delete(task); });
+    tasks.add(task);
+  }
+  await Promise.all(tasks);
+  clearInterval(timer);
   upload = null;
   showUpload();
-  return { sentCount, failure };
+  return { sentCount: run.sentCount, failure: run.failure };
 }
+
+/** Une console supporte bien plusieurs petits fichiers à la fois en Wi-Fi ; une carte SD, non. */
+const uploadLanes = (profileId) => (S.state.profiles.find((p) => p.id === profileId)?.mode === 'ssh' ? 3 : 1);
 
 async function uploadGames(entries) {
   if (upload) { toast(t('Un envoi est déjà en cours.'), true); return; }
@@ -1372,6 +1618,15 @@ async function uploadGames(entries) {
     for (const entry of entries) await collectEntry(entry, '', files);
   } catch (error) { toast(t('Lecture des fichiers impossible : {error}', { error: error.message }), true); return; }
   if (!files.length) { toast(t('Aucun fichier à envoyer.'), true); return; }
+
+  // Une sauvegarde lâchée sur la liste : elle est sans doute pour le jeu ouvert, ce n'est pas une ROM.
+  if (S.game && !isPorts && files.every((f) => SAVE_NAME.test(f.rel)) &&
+    confirm(t('Cela ressemble à une sauvegarde. L’importer pour « {name} » ?', { name: S.game.name }) + '\n\n'
+      + t('Annuler = copier le fichier tel quel dans {system}.', { system: S.system.id }))) {
+    await openSaves();
+    await stageSaves(files);
+    return;
+  }
 
   const topScripts = files.filter((f) => !f.rel.includes('/') && f.rel.toLowerCase().endsWith('.sh'));
   if (isPorts && !topScripts.length &&
@@ -1392,7 +1647,7 @@ async function uploadGames(entries) {
   } catch (error) { toast(error.message, true); return; }
 
   const system = S.system;
-  const { sentCount, failure } = await transferFiles(files, system.id, (item) => '/api/upload?' + q({ ...target, path: item.rel }));
+  const { sentCount, failure } = await transferFiles(files, system.id, (item) => '/api/upload?' + q({ ...target, path: item.rel }), uploadLanes(target.profile));
 
   const reloadHint = profile()?.mode === 'ssh' ? ' ' + t('Pense à « Recharger la console » pour les voir dessus.') : '';
   if (failure) toast(`${failure.message} ` + t('({sent}/{n} fichier(s) envoyés)', { sent: sentCount, n: files.length }), true);
@@ -1434,7 +1689,14 @@ async function uploadGames(entries) {
     const entries = [...e.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
     uploadGames(entries);
   });
-  $('uploadCancel').addEventListener('click', () => upload?.xhr?.abort());
+  $('uploadCancel').addEventListener('click', () => upload?.cancel());
+  $('uploadResume').addEventListener('click', () => {
+    const pause = upload?.pause;
+    if (!pause) return;
+    upload.pause = null;
+    pause.resolve();
+    showUpload();
+  });
   window.addEventListener('beforeunload', (e) => { if (upload) e.preventDefault(); });
 }
 
@@ -1711,7 +1973,7 @@ async function fxUpload(files) {
   } catch (error) { toast(error.message, true); return; }
 
   const { sentCount, failure } = await transferFiles(files, folder || t('la carte'),
-    (item) => fxUrl('upload', { path: joinPath(folder, item.rel) }));
+    (item) => fxUrl('upload', { path: joinPath(folder, item.rel) }), uploadLanes(FX.profile));
   if (sentCount) FX.changed = true;
   if (failure) toast(`${failure.message} ` + t('({sent}/{n} fichier(s) envoyés)', { sent: sentCount, n: files.length }), true);
   else toast(t('{n} fichier(s) envoyé(s).', { n: sentCount }));
@@ -1840,6 +2102,35 @@ async function recheckFfmpeg() {
   try { ffmpegState = await api('/api/ffmpeg/recheck', {}); } catch (error) { toast(error.message, true); return; }
   renderFfmpeg();
   toast(ffmpegState.found ? t('FFmpeg {version} est prêt.', { version: ffmpegState.version ?? '' }) : t('FFmpeg est toujours introuvable.'), !ffmpegState.found);
+}
+
+/* --- WebView2 : ne manque que si l'application s'est ouverte dans un navigateur ordinaire --- */
+
+let webviewPoll = null;
+
+async function loadWebview() {
+  const s = await api('/api/webview').catch(() => null);
+  const box = $('webviewBox');
+  if (!s) { box.replaceChildren(); return s; }
+  const busy = ['download', 'verify', 'install'].includes(s.install.step);
+  if (s.found && !busy) box.replaceChildren(h('div', {}, '✅ ' + t('WebView2 {version} est prêt.', { version: s.version })), webview ? '' : h('div', { class: 'muted small-text' }, t('Ferme puis rouvre RetroScrap pour l’utiliser dans sa propre fenêtre.')));
+  else if (busy) box.replaceChildren(h('div', {}, s.install.step === 'download' ? t('Téléchargement depuis Microsoft…') : s.install.step === 'verify' ? t('Vérification du fichier…') : t('Installation… (une à deux minutes, selon la connexion)')),
+    h('div', { class: 'upload-track' }, h('div', { class: 'ffmpeg-bar', style: 'width:100%' })));
+  else box.replaceChildren(...[
+    h('div', {}, t('Ce composant gratuit de Microsoft manque sur ce PC. Sans lui, RetroScrap s’ouvre dans ton navigateur.')),
+    s.install.step === 'failed' ? h('div', { class: 'notice' }, s.install.error) : null,
+    h('div', { class: 'row' },
+      h('button', { class: 'primary small', type: 'button', onclick: installWebview }, t('Installer WebView2')),
+      h('a', { href: s.homePage, target: '_blank', rel: 'noopener', class: 'muted' }, t('Page officielle')))].filter(Boolean));
+  if (!busy) clearInterval(webviewPoll);
+  return s;
+}
+
+async function installWebview() {
+  try { await api('/api/webview/install', {}); } catch (error) { toast(error.message, true); return; }
+  clearInterval(webviewPoll);
+  webviewPoll = setInterval(loadWebview, 1000);
+  loadWebview();
 }
 
 $('openLog').addEventListener('click', () => api('/api/log/open', {}).catch((error) => toast(error.message, true)));

@@ -56,17 +56,34 @@ window.stage = async function (shot) {
   if (shot === 'ffmpeg') {
     $('openSettings').click();
     await wait(500);
-    showTab('sources');
+    showTab('tools');
+    await wait(500);
     // État vu par un nouvel utilisateur, qui n'a pas encore FFmpeg.
     ffmpegState = { found: false, path: null, version: null, install: { step: 'idle', done: 0, total: 0, error: '' }, homePage: 'https://www.gyan.dev/ffmpeg/builds/' };
     renderFfmpeg();
     await wait(300);
   }
+  if (shot === 'saves') {
+    // Carte de démo à part : un jeu gba « Apotris » avec sa sauvegarde, deux états et une copie de sécurité.
+    if (S.system?.id !== 'gba') await selectSystem(S.systems.find((s) => s.id === 'gba'));
+    selectGame(S.games.find((g) => g.name === 'Apotris'));
+    await openSaves();
+    $('savesBackupsBox').open = true;
+    await wait(1200);
+  }
   if (shot === 'settings') {
+    // Le vrai dossier de la carte de démo ne doit pas apparaître dans la capture.
+    for (const p of S.state.profiles) if (p.mode === 'local') p.localRoot = 'E:\\roms';
     $('openSettings').click();
     await wait(500);
-    fillProfile(S.state.profiles.find((p) => p.mode === 'ssh' && p.os === 'knulli'));
-    await wait(500);
+    fillProfile(null);   // sans passer par le bouton, qui enregistrerait le faux dossier
+    await wait(300);
+    // Résultat d'une recherche, avec des consoles fictives.
+    showFound([
+      { host: '192.168.1.44', port: 22, name: 'RG353V', os: 'rocknix', console: true },
+      { host: '192.168.1.45', port: 22, name: 'KNULLI', os: 'knulli', console: true },
+    ]);
+    await wait(700);
   }
   if (shot === 'files') {
     await openFiles('roms/ports');
@@ -80,7 +97,8 @@ window.stage = async function (shot) {
     document.querySelector('.col.games').classList.add('dropping');
     upload = {
       files: [{ rel: 'Anguna.gba', file: { size: 7.9e6 } }, { rel: 'Feline.gba', file: { size: 16.7e6 } }, { rel: 'Butano Fighter.gba', file: { size: 4.2e6 } }],
-      label: 'gba', index: 1, sent: 6.1e6, total: 28.8e6, started: Date.now() - 4200,
+      label: 'gba', total: 28.8e6, sentCount: 1, sentBytes: 7.9e6, pause: null, moving: 4.2, tick: Date.now(), samples: [{ at: 0, done: 0 }],
+      active: new Set([{ item: { rel: 'Feline.gba' }, done: 6.1e6, idle: 0 }]),
     };
     showUpload();
   }

@@ -11,12 +11,14 @@ $crops = @(
     @{ From = 'delete.png';   To = 'crop-delete.png';   X = 676;  Y = 399;  W = 690;  H = 478 },
     @{ From = 'video.png';    To = 'crop-video.png';    X = 880;  Y = 265;  W = 1130; H = 245 },
     @{ From = 'upload.png';   To = 'crop-progress.png'; X = 1440; Y = 1104; W = 576;  H = 146 },
-    @{ From = 'settings.png'; To = 'crop-settings.png'; X = 375;  Y = 185;  W = 1290; H = 906 },
+    @{ From = 'settings.png'; To = 'crop-settings.png'; X = 375;  Y = 241;  W = 1290; H = 793 },
     @{ From = 'files.png';    To = 'crop-files.png';    X = 270;  Y = 68;   W = 1500; H = 1140 },
-    @{ From = 'ffmpeg.png';   To = 'crop-ffmpeg.png';   X = 400;  Y = 625;  W = 1240; H = 172 }
+    @{ From = 'ffmpeg.png';   To = 'crop-ffmpeg.png';   X = 400;  Y = 580;  W = 1240; H = 168 },
+    @{ From = 'saves.png';    To = 'crop-saves.png';    X = 405;  Y = 128;  W = 1230; H = 1020 }
 )
 
 foreach ($c in $crops) {
+    if (-not (Test-Path (Join-Path $Dir $c.From))) { continue }
     $source = [System.Drawing.Image]::FromFile((Join-Path $Dir $c.From))
     try {
         $target = New-Object System.Drawing.Bitmap $c.W, $c.H

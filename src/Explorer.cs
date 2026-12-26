@@ -23,16 +23,16 @@ public sealed partial class FileExplorer(FsManager manager, ConsoleLibrary libra
     {
         var (fs, _) = manager.GetSd(profileId);
         return fs.List(RelPath.Clean(path))
-            .Where(e => !e.Name.EndsWith(".rstmp", StringComparison.Ordinal))
+            .Where(e => !(e.Name.EndsWith(Partial.Suffix, StringComparison.Ordinal) && fs.IsBeingWritten(RelPath.Join(RelPath.Clean(path), e.Name))))
             .OrderByDescending(e => e.IsDir).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(e => new ExplorerEntry(e.Name, e.IsDir, e.Size, e.Modified))
             .ToList();
     }
 
-    public void Download(string profileId, string path, Stream output)
+    public void Download(string profileId, string path, Stream output, Transfer job)
     {
         var (fs, _) = manager.GetSd(profileId);
-        fs.Download(NonEmpty(path), output);
+        fs.Download(NonEmpty(path), output, job);
     }
 
     public string ReadText(string profileId, string path)
@@ -64,11 +64,11 @@ public sealed partial class FileExplorer(FsManager manager, ConsoleLibrary libra
         return paths.Select(RelPath.Clean).Distinct().Where(fs.Exists).ToList();
     }
 
-    public void Upload(string profileId, string path, Stream data)
+    public void Upload(string profileId, string path, Stream data, Transfer job)
     {
         var (fs, roms) = manager.GetSd(profileId);
         var rel = NonEmpty(path);
-        fs.Upload(rel, data, IsExecutable(rel, roms));
+        fs.Upload(rel, data, IsExecutable(rel, roms), job);
         library.ForgetPortCache(profileId);
     }
 

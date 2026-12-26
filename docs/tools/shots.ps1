@@ -51,9 +51,11 @@ try {
     Send-Cdp 'Page.enable' | Out-Null
     Send-Cdp 'Page.navigate' @{ url = "http://127.0.0.1:$Port/?t=$Token" } | Out-Null
     Start-Sleep -Seconds 3
-    Eval "localStorage.setItem('lang', '$Lang'); localStorage.setItem('profile', [...document.getElementById('profile').options].find(o => o.text === 'RG35XX Plus').value); 'ok'" | Out-Null
+    Eval "localStorage.setItem('lang', '$Lang'); 'ok'" | Out-Null
     Send-Cdp 'Page.reload' | Out-Null
     Start-Sleep -Seconds 4
+    # Aucune console n'est ouverte au démarrage : on choisit celle de la démo.
+    Eval "openConsole(S.state.profiles.find((p) => p.name === 'RG35XX Plus').id); 'ok'" | Out-Null
     Eval ([IO.File]::ReadAllText((Join-Path $here 'stage.js'))) | Out-Null
 
     foreach ($shot in ($Shots -join "," -split ",")) {
