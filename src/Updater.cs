@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -6,37 +5,31 @@ using System.Text.Json;
 namespace RetroScrap;
 
 /// <summary>
-/// Mises à jour de RetroScrap, depuis les versions publiées sur GitHub.
-/// Un programme ne peut pas se remplacer pendant qu'il tourne : la nouvelle version, téléchargée et vérifiée dans un dossier à part,
-/// est lancée avec --install-over. Elle attend la fermeture de l'ancienne, prend sa place, puis la relance.
-/// Tant que le remplacement n'a pas réussi, l'ancien fichier reste intact.
+/// Mises à jour de RetroScrap, depuis les versions publiées sur GitHub : recherche, téléchargement et vérification.
+/// Windows et Android ont chacun leurs numéros, sur la même page : « v1.2.3 » pour l'un, « android-v1.2.3 » pour l'autre. Aucun ne voit
+/// les versions de l'autre. Ce qui leur est propre (étiquettes, remplacement) est dans src/Windows/Updater.cs et android/Updater.cs.
 /// </summary>
-public static class Updater
+public static partial class Updater
 {
     private const string Repository = "https://github.com/badcats72/RetroScrap";
-    public const string HomePage = Repository + "/releases/latest";
-    private const string AssetName = "RetroScrap.exe";
 
 #if UPDATE_TEST
-    // Version de test seulement (jamais publiée) : une fausse page de versions sur ce PC.
-    private static readonly string Feed = Environment.GetEnvironmentVariable("RETROSCRAP_UPDATE_FEED") ?? "http://127.0.0.1:1/";
+    // Version de test seulement (jamais publiée) : une fausse page de versions sur le PC de développement.
+    private static readonly string Feed = Environment.GetEnvironmentVariable("RETROSCRAP_UPDATE_FEED") ?? "http://127.0.0.1:5949/choisi/latest";
     private static readonly string Files = new Uri(new Uri(Feed), "/").ToString();
 #else
-    private const string Feed = "https://api.github.com/repos/badcats72/RetroScrap/releases/latest";
+    private const string Feed = "https://api.github.com/repos/badcats72/RetroScrap/" + FeedPath;
     private const string Files = Repository + "/releases/download/";
 #endif
 
-    private sealed record Release(string Version, string Url, long Size, string Sha256);
+    private sealed record Release(string Version, string Page, string Url, long Size, string Sha256);
 
     private static readonly object Gate = new();
     private static readonly string Dir = Path.Combine(AppPaths.LocalDir, "update");
-    private static readonly string NewExe = Path.Combine(Dir, AssetName);
+    private static readonly string NewFile = Path.Combine(Dir, AssetName);
     private static Release? _latest;
     private static bool _checked;
     private static Ffmpeg.InstallState _state = new("idle", 0, 0, "");
-
-    /// <summary>Demande la fermeture de la fenêtre ; absent quand l'application tourne sans fenêtre.</summary>
-    public static Action? CloseWindow { get; set; }
 
     /// <summary>Vrai au premier affichage qui suit une mise à jour.</summary>
     public static bool JustUpdated { get; set; }
@@ -52,8 +45,8 @@ public static class Updater
             return new
             {
                 current = AppInfo.Version, latest = _latest?.Version, available, known = _checked, size = _latest?.Size ?? 0,
-                automatic = available && _latest!.Sha256.Length == 64 && CloseWindow is not null && FolderWritable.Value,
-                justUpdated = JustUpdated, page = HomePage, step = _state.Step, done = _state.Done, total = _state.Total, error = _state.Error,
+                automatic = available && _latest!.Sha256.Length == 64 && CanReplace, allowed = Allowed,
+                justUpdated = JustUpdated, page = _latest?.Page ?? HomePage, step = _state.Step, done = _state.Done, total = _state.Total, error = _state.Error,
             };
         }
     }
@@ -89,9 +82,21 @@ public static class Updater
         return Status();
     }
 
-    private static Release Read(JsonElement release)
+    /// <summary>La plus récente des versions reçues (une seule, ou une liste) qui concernent ce système.</summary>
+    private static Release? Read(JsonElement answer)
     {
-        var version = release.GetProperty("tag_name").GetString()!.TrimStart('v', 'V');
+        JsonElement[] releases = answer.ValueKind == JsonValueKind.Array ? [.. answer.EnumerateArray()] : [answer];
+        return releases.Select(ReadOne).OfType<Release>().MaxBy(r => Version.Parse(r.Version));
+    }
+
+    /// <summary>Null si cette version ne concerne pas ce système : autre étiquette, ou pas de fichier pour lui.</summary>
+    private static Release? ReadOne(JsonElement release)
+    {
+        var tag = release.GetProperty("tag_name").GetString()!;
+        if (!tag.StartsWith(TagPrefix, StringComparison.Ordinal) || !Version.TryParse(tag[TagPrefix.Length..], out _)) return null;
+        if (release.TryGetProperty("prerelease", out var early) && early.ValueKind == JsonValueKind.True) return null;
+        var version = tag[TagPrefix.Length..];
+        var page = $"{Repository}/releases/tag/{tag}";
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
             if (asset.GetProperty("name").GetString() != AssetName) continue;
@@ -99,9 +104,10 @@ public static class Updater
             var digest = asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : "";
             var sha = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest[7..] : "";
             // Seulement un fichier du dépôt de RetroScrap, dont l'empreinte est connue ; sinon on renvoie vers la page.
-            if (url.StartsWith(Files, StringComparison.Ordinal) && sha.Length == 64) return new Release(version, url, asset.GetProperty("size").GetInt64(), sha);
+            return url.StartsWith(Files, StringComparison.Ordinal) && sha.Length == 64
+                ? new Release(version, page, url, asset.GetProperty("size").GetInt64(), sha) : new Release(version, page, "", 0, "");
         }
-        return new Release(version, "", 0, "");
+        return null;
     }
 
     // --- Téléchargement ---
@@ -149,7 +155,7 @@ public static class Updater
             using var response = await http.GetAsync(release.Url, HttpCompletionOption.ResponseHeadersRead, stalled.Token);
             response.EnsureSuccessStatusCode();
             await using var source = await response.Content.ReadAsStreamAsync(stalled.Token);
-            await using var file = File.Create(NewExe);
+            await using var file = File.Create(NewFile);
             var buffer = new byte[1 << 16];
             int read;
             while ((read = await Receive(source, buffer, stalled.Token)) > 0)
@@ -170,7 +176,7 @@ public static class Updater
         Set("verify");
         if (done != release.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new UserError("Le fichier téléchargé est abîmé (empreinte différente). Réessaie.");
-        if (!IsRetroScrap(NewExe)) throw new UserError("Le fichier téléchargé n'est pas RetroScrap : il n'a pas été installé.");
+        Accept(NewFile);
     }
 
     /// <summary>Lecture depuis Internet : une coupure n'est pas confondue avec un problème de disque.</summary>
@@ -180,55 +186,21 @@ public static class Updater
         catch (IOException e) { throw new HttpRequestException(e.Message, e); }
     }
 
-    private static bool Intact(string sha256)
-    {
-        try
-        {
-            using var file = File.OpenRead(NewExe);
-            return Convert.ToHexString(SHA256.HashData(file)).Equals(sha256, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    private static bool IsRetroScrap(string file) => File.Exists(file) && FileVersionInfo.GetVersionInfo(file).ProductName == "RetroScrap";
-
     // --- Remplacement ---
 
-    private static string CurrentExe => Environment.ProcessPath ?? "";
-
-    /// <summary>Programme portable : on ne peut le remplacer que si son dossier est modifiable (pas dans Program Files, par exemple).</summary>
-    private static readonly Lazy<bool> FolderWritable = new(() =>
-    {
-        // Compilation de développement (plusieurs fichiers) : remplacer le seul exe la casserait.
-#pragma warning disable IL3000
-        if (typeof(Updater).Assembly.Location.Length > 0) return false;
-#pragma warning restore IL3000
-        try
-        {
-            var probe = Path.Combine(Path.GetDirectoryName(CurrentExe)!, $".retroscrap-{Guid.NewGuid():N}.tmp");
-            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
-    });
-
-    private static string Signal(int process) => $"RetroScrap-update-{process}";
-
-    /// <summary>Lance la nouvelle version, attend qu'elle réponde, puis ferme celle-ci. Si elle ne démarre pas, rien ne change.</summary>
+    /// <summary>Passe la main à la version téléchargée. Si elle ne prend pas sa place, rien ne change.</summary>
     public static void Restart(bool busy)
     {
         if (busy) throw new UserError("Un transfert ou un scrap automatique est en cours. Attends qu'il se termine, puis réessaie.");
-        Action close;
         string expected;
         lock (Gate)
         {
-            if (_state.Step != "ready" || CloseWindow is null) throw new UserError("La mise à jour n'est pas encore téléchargée.");
-            close = CloseWindow;
+            if (_state.Step != "ready" || !CanReplace) throw new UserError("La mise à jour n'est pas encore téléchargée.");
             expected = _latest!.Sha256;
             _state = _state with { Step = "restart" };
         }
 
-        // Le fichier a pu changer depuis le téléchargement (antivirus, nettoyage) : Windows afficherait une erreur obscure en le lançant.
+        // Le fichier a pu changer depuis le téléchargement (antivirus, nettoyage) : le système afficherait une erreur obscure.
         if (!Intact(expected))
         {
             DeleteDownload();
@@ -236,84 +208,17 @@ public static class Updater
             Set("failed", error: damaged.Message);
             throw damaged;
         }
+        Replace();
+    }
 
-        using var alive = new EventWaitHandle(false, EventResetMode.ManualReset, Signal(Environment.ProcessId));
-        var start = new ProcessStartInfo(NewExe) { UseShellExecute = false, WorkingDirectory = Dir };
-        foreach (var argument in new[] { "--install-over", CurrentExe, "--wait", Environment.ProcessId.ToString(), "--lang", Tr.Lang }) start.ArgumentList.Add(argument);
+    private static bool Intact(string sha256)
+    {
         try
         {
-            using var process = Process.Start(start)!;
-            var answered = false;
-            // Le premier lancement peut être lent : l'antivirus analyse le nouveau fichier.
-            for (var i = 0; i < 240 && !answered && !process.HasExited; i++) answered = alive.WaitOne(250);
-            if (!answered)
-            {
-                if (!process.HasExited) process.Kill();
-                throw new InvalidOperationException("la nouvelle version n'a pas répondu");
-            }
+            using var file = File.OpenRead(NewFile);
+            return Convert.ToHexString(SHA256.HashData(file)).Equals(sha256, StringComparison.OrdinalIgnoreCase);
         }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            Log.Error("Mise à jour", e);
-            var error = new UserError("La nouvelle version n'a pas démarré, peut-être à cause de l'antivirus. Rien n'a changé : tu peux continuer avec celle-ci.");
-            Set("failed", error: error.Message);
-            throw error;
-        }
-        Log.Info("Mise à jour prête : fermeture pour laisser la place à la nouvelle version");
-        _ = Task.Delay(300).ContinueWith(_ => close());   // le temps que la page reçoive la réponse
-    }
-
-    /// <summary>Exécuté par la nouvelle version, depuis son dossier de téléchargement. Renvoie le code de sortie.</summary>
-    public static int InstallOver(string target, string? oldProcess, string? lang)
-    {
-        if (lang is not null) Tr.Lang = lang;
-        // Cette option ne doit pouvoir remplacer que RetroScrap.
-        if (!Path.IsPathFullyQualified(target) || !IsRetroScrap(target) || Path.GetFullPath(target).Equals(CurrentExe, StringComparison.OrdinalIgnoreCase)) return 2;
-
-        if (int.TryParse(oldProcess, out var id))
-        {
-            Process? old = null;
-            try { old = Process.GetProcessById(id); } catch (ArgumentException) { }   // déjà fermée
-            if (EventWaitHandle.TryOpenExisting(Signal(id), out var alive)) using (alive) alive.Set();
-            // Une copie vers la console en cours d'écriture peut retarder la fermeture d'une minute.
-            using (old)
-                if (old is not null && !old.WaitForExit(TimeSpan.FromMinutes(2))) { Log.Info("Mise à jour abandonnée : l'ancienne version est restée ouverte"); return 3; }
-        }
-
-        var installed = false;
-        var temp = target + ".new";
-        for (var attempt = 0; attempt < 40 && !installed; attempt++)
-        {
-            try
-            {
-                File.Copy(CurrentExe, temp, true);
-                File.Move(temp, target, true);   // d'un seul coup : jamais de fichier à moitié écrit
-                installed = true;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // Fichier retenu un instant par Windows ou l'antivirus.
-                if (attempt == 39) Log.Error("Mise à jour : remplacement impossible", e);
-                Thread.Sleep(250);
-            }
-        }
-        if (installed) Log.Info($"Mise à jour installée : {AppInfo.Version}");
-        else
-        {
-            try { File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            MessageBox.Show(Tr.F("La mise à jour n'a pas pu remplacer ce fichier :\n{0}\n\nTa version actuelle est toujours là et va se rouvrir. Tu peux aussi télécharger la nouvelle à la main :\n{1}", target, HomePage),
-                "RetroScrap", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
-        var start = new ProcessStartInfo(target) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(target)! };
-        if (installed) start.ArgumentList.Add("--updated");
-        Process.Start(start)?.Dispose();
-        return installed ? 0 : 1;
-    }
-
-    /// <summary>Au démarrage : retire le fichier téléchargé par une mise à jour (il peut finir de se fermer).</summary>
-    public static async Task CleanUp()
-    {
-        for (var i = 0; i < 20 && Directory.Exists(Dir) && !DeleteDownload(); i++) await Task.Delay(500);
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static bool DeleteDownload()

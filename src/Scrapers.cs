@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -56,13 +54,27 @@ public static class ImageTool
     {
         try
         {
-            using var input = new MemoryStream(data);
-            using var picture = Image.FromStream(input, false, false);
+            using var picture = new Picture(data);
             return (picture.Width, picture.Height);
         }
         catch (ArgumentException)
         {
             return (0, 0);
+        }
+    }
+
+    /// <summary>Image réduite pour une liste ; rendue telle quelle si elle est déjà petite ou ne se lit pas.</summary>
+    public static byte[] Thumbnail(byte[] data, int width)
+    {
+        if (Sniff(data) is not ("png" or "jpg")) return data;
+        try
+        {
+            using var source = new Picture(data);
+            return source.Width <= width ? data : source.Resize(width, Math.Max(1, (int)Math.Round(source.Height * (double)width / source.Width)));
+        }
+        catch (ArgumentException)
+        {
+            return data;
         }
     }
 
@@ -73,34 +85,14 @@ public static class ImageTool
         if (format is not ("png" or "jpg"))
             throw new UserError("Format d'image non pris en charge par la console : {0}", format ?? "?");
 
-        using var input = new MemoryStream(data);
-        using var source = new Bitmap(input);
-        var hasAlpha = Image.IsAlphaPixelFormat(source.PixelFormat);
+        using var source = new Picture(data);
         var tooWide = maxWidth > 0 && source.Width > maxWidth;
-        var heavyOpaquePng = format == "png" && !hasAlpha && data.Length > 400_000;
+        var heavyOpaquePng = format == "png" && !source.HasAlpha && data.Length > 400_000;
         if (!tooWide && !heavyOpaquePng) return (data, format);
 
         var width = tooWide ? maxWidth : source.Width;
         var height = Math.Max(1, (int)Math.Round(source.Height * (double)width / source.Width));
-        using var target = new Bitmap(width, height, hasAlpha ? PixelFormat.Format32bppArgb : PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(target))
-        {
-            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-            g.DrawImage(source, 0, 0, width, height);
-        }
-
-        using var output = new MemoryStream();
-        if (hasAlpha)
-        {
-            target.Save(output, ImageFormat.Png);
-            return (output.ToArray(), "png");
-        }
-        var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-        using var quality = new EncoderParameters(1);
-        quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 90L);
-        target.Save(output, codec, quality);
-        return (output.ToArray(), "jpg");
+        return (source.Resize(width, height), source.HasAlpha ? "png" : "jpg");
     }
 }
 
@@ -164,6 +156,34 @@ public sealed class MediaCache(HttpClient http)
     private static void Touch(string path)
     {
         try { File.SetLastAccessTimeUtc(path, DateTime.UtcNow); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Image de la console réduite à cette largeur, gardée d'une fois sur l'autre. La clé change quand le fichier change.</summary>
+    public byte[] Reduced(string key, Func<byte[]> read, int width)
+    {
+        var path = Path.Combine(AppPaths.CacheDir, Hash(Encoding.UTF8.GetBytes(key)) + ".small");
+        try
+        {
+            if (File.Exists(path))
+            {
+                Touch(path);
+                return File.ReadAllBytes(path);
+            }
+        }
+        catch (IOException) { }   // cache vidé au même moment : on relit l'original
+        var original = read();
+        var reduced = ImageTool.Thumbnail(original, width);
+        if (ReferenceEquals(reduced, original)) return original;   // déjà petite : rien à gagner
+        try
+        {
+            // Écrite à part puis renommée : deux demandes en même temps ne se gênent pas.
+            var part = path + "." + Guid.NewGuid().ToString("N");
+            File.WriteAllBytes(part, reduced);
+            File.Move(part, path, true);
+            AfterWrite();
+        }
+        catch (IOException) { }
+        return reduced;
     }
 
     private void AfterWrite()
@@ -737,6 +757,7 @@ public sealed class ArchiveClient(HttpClient http, MediaCache cache)
 }
 
 
+/// <summary>
 /// Bibliothèque publique de vignettes de RetroArch, classée par système. Quand son serveur ne répond pas,
 /// les mêmes fichiers sont pris dans le dépôt GitHub officiel (libretro-thumbnails).
 /// </summary>

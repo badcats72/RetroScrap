@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <!-- Les jeux et leurs images sont n'importe où sur la carte SD. -->
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+  <!-- Mises à jour : Android demande quand même de confirmer chaque installation. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+  <!-- Aucune sauvegarde dans le cloud : les réglages contiennent des mots de passe chiffrés avec une clé propre à l'appareil. -->
+  <application android:label="RetroScrap" android:icon="@mipmap/icon" android:allowBackup="false" android:supportsRtl="false"
+               android:networkSecurityConfig="@xml/network" android:theme="@style/App"
+               android:enableOnBackInvokedCallback="true" />
+</manifest>

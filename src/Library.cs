@@ -355,6 +355,18 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         return fs.Exists(rel) ? fs.Read(rel) : null;
     }
 
+    /// <summary>
+    /// Image réduite pour les listes et l'écran du haut (Android). Sur une carte SD, elle est gardée en cache : lire et réduire
+    /// deux douzaines de grandes images prend plusieurs secondes sur une console.
+    /// </summary>
+    public byte[]? ReadThumbnail(string profileId, string system, string path, int width)
+    {
+        if (ResolveImage(profileId, RelPath.Clean(system), path) is not { } rel) return null;
+        var fs = manager.Get(profileId);
+        if (fs is not LocalFs local) return fs.Exists(rel) ? ImageTool.Thumbnail(fs.Read(rel), width) : null;
+        return local.Stamp(rel) is { } stamp ? cache.Reduced($"{stamp}|{width}", () => fs.Read(rel), width) : null;
+    }
+
     private static string SafeBase(string rel) =>
         Regex.Replace(Path.GetFileNameWithoutExtension(rel), @"[\\/:*?""<>|]", "_");
 

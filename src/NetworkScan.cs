@@ -1,5 +1,5 @@
 using System.Net;
-using System.Net.NetworkInformation;
+
 using System.Net.Sockets;
 using System.Text;
 using Renci.SshNet;
@@ -39,7 +39,9 @@ public sealed class NetworkScan(SettingsStore store)
             .SelectMany(host => (boxes.Contains(host) ? [22] : FtpPorts.Prepend(22)).Select(port => (Host: host, Port: port)))
             .Concat(saved.Select(p => (Host: p.Host.Trim(), p.Port)))   // autre port, ou autre réseau
             .Distinct().ToList();
-        if (targets.Count == 0) throw new UserError("Ce PC n'est relié à aucun réseau. Connecte-le au même réseau que la console, puis réessaie.");
+        if (targets.Count == 0)
+            throw new UserError(Platform.Id == "android" ? "Cet appareil n'est relié à aucun réseau Wi-Fi. Connecte-le au même réseau que la console, puis réessaie."
+                : "Ce PC n'est relié à aucun réseau. Connecte-le au même réseau que la console, puis réessaie.");
 
         var answers = await Task.WhenAll(targets.Select(async t => (t.Host, t.Port, Answer: await Probe(t.Host, t.Port, cancel))).ToArray());
         cancel.ThrowIfCancellationRequested();
@@ -58,13 +60,11 @@ public sealed class NetworkScan(SettingsStore store)
             .ToList();
     }
 
-    /// <summary>Réseaux locaux de ce PC : seulement ceux qui ont une box (pas les réseaux virtuels de WSL ou d'un VPN).</summary>
-    private static List<(IPAddress Address, IPAddress Box)> Networks() => NetworkInterface.GetAllNetworkInterfaces()
-        .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType is not (NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel))
-        .Select(n => (Interface: n, Properties: n.GetIPProperties()))
-        .Select(n => (n.Properties, Box: n.Properties.GatewayAddresses.Select(g => g.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any))))
+    /// <summary>Réseaux locaux de cet appareil : seulement ceux qui ont une box (pas les réseaux virtuels de WSL ou d'un VPN).</summary>
+    private static List<(IPAddress Address, IPAddress Box)> Networks() => Platform.Networks()
+        .Select(n => (Box: n.Boxes.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any)), n.Addresses))
         .Where(n => n.Box is not null)
-        .SelectMany(n => n.Properties.UnicastAddresses.Where(a => IsPrivate(a.Address)).Select(a => (a.Address, n.Box!)))
+        .SelectMany(n => n.Addresses.Where(IsPrivate).Select(a => (a, n.Box!)))
         .ToList();
 
     /// <summary>Uniquement des adresses de réseau domestique : l'application ne scanne jamais Internet.</summary>

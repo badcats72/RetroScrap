@@ -2,9 +2,9 @@ using System.Collections.Concurrent;
 
 namespace RetroScrap;
 
-/// <summary>Demande de scrap automatique. Style : screenshot, title, boxart ou artwork.</summary>
+/// <summary>Demande de scrap automatique. Style : screenshot, title, boxart ou artwork ; IconStyle, de même, pour l'icône de Cocoon.</summary>
 public sealed record AutoReq(string Profile, List<string> Systems, bool Image, bool Logo, bool Video, bool Desc, string? Style, bool Fallback,
-    bool? Icon = null, bool? Banner = null);
+    bool? Icon = null, bool? Banner = null, string? IconStyle = null, bool? IconFallback = null);
 
 /// <summary>Résultat pour un jeu : ce qui a été ajouté, ce qui reste introuvable, et la fiche à jour.</summary>
 public sealed record AutoResult(int Index, string System, string Game, string Name, List<string> Added, List<string> Missing, string? Thumb, string? Error, GameInfo? Updated);
@@ -114,7 +114,7 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
     public object Start(AutoReq request)
     {
         if (request.Systems is not { Count: > 0 }) throw new UserError("Choisis au moins un système.");
-        if (!request.Image && !request.Logo && !request.Video && !request.Desc) throw new UserError("Choisis au moins un élément à récupérer.");
+        if (!request.Image && !request.Logo && !request.Video && !request.Desc && request.Icon != true && request.Banner != true) throw new UserError("Choisis au moins un élément à récupérer.");
         if (request.Video) VideoTool.Require();
         Job job;
         lock (_gate)
@@ -463,7 +463,7 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
             stop.ThrowIfCancellationRequested();
             if (work.Wanted.Contains("marquee") && await FindLogo(finder, work, stop) is { } logo) { files.Add(logo.File); thumb ??= logo.Key; }
             stop.ThrowIfCancellationRequested();
-            if (work.Wanted.Contains("thumbnail") && await FindIcon(finder, stop) is { } icon) { files.Add(icon.File); thumb = icon.Key; }
+            if (work.Wanted.Contains("thumbnail") && await FindIcon(finder, job.Request, stop) is { } icon) { files.Add(icon.File); thumb = icon.Key; }
             stop.ThrowIfCancellationRequested();
             if (work.Wanted.Contains("fanart") && await FindBanner(finder, stop) is { } banner) { files.Add(banner.File); thumb ??= banner.Key; }
             stop.ThrowIfCancellationRequested();
@@ -522,13 +522,22 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
         return null;
     }
 
-    /// <summary>Icône de Cocoon : un carré si possible, sinon la pochette.</summary>
-    private async Task<(ConsoleLibrary.MediaFile File, string Key)?> FindIcon(Finder finder, CancellationToken stop)
+    /// <summary>Icône de Cocoon, affichée dans un carré. Une illustration n'est donc prise que carrée ; à défaut, la pochette va mieux que le reste.</summary>
+    private async Task<(ConsoleLibrary.MediaFile File, string Key)?> FindIcon(Finder finder, AutoReq request, CancellationToken stop)
     {
-        var grids = await finder.From("sgdb", "Grille");
-        if (await FirstUsable("thumbnail", grids.Where(c => c.Width > 0 && c.Width == c.Height), 200, stop) is { } square) return square;
-        foreach (var (source, kind, role) in Styles["boxart"])
-            if (await FirstUsable("thumbnail", (await finder.From(source, kind)).Where(c => c.Role == role), 100, stop) is { } found) return found;
+        var style = request.IconStyle is { } s && Styles.ContainsKey(s) ? s : "artwork";
+        string[] order = request.IconFallback == false ? [style] : [.. new[] { style, "boxart", "artwork", "title", "screenshot" }.Distinct()];
+        foreach (var wanted in order)
+        {
+            if (wanted == "artwork")
+            {
+                var squares = (await finder.From("sgdb", "Grille")).Where(c => c.Width > 0 && c.Width == c.Height);
+                if (await FirstUsable("thumbnail", squares, 200, stop) is { } square) return square;
+                continue;
+            }
+            foreach (var (source, kind, role) in Styles[wanted])
+                if (await FirstUsable("thumbnail", (await finder.From(source, kind)).Where(c => c.Role == role), 100, stop) is { } found) return found;
+        }
         return null;
     }
 

@@ -62,6 +62,9 @@ public interface IConsoleFs : IDisposable
     /// </summary>
     (long Free, long Total)? Space(string rel = "");
 
+    /// <summary>Taille d'un dossier et de tout son contenu, en octets ; null si le savoir demanderait trop de temps.</summary>
+    long? Size(string rel, CancellationToken cancel);
+
     /// <summary>Batterie de la console ; null si elle n'en a pas, ou si c'est sa carte SD qui est lue sur le PC.</summary>
     Battery? Battery();
 }
@@ -228,15 +231,25 @@ public sealed class LocalFs(string root) : IConsoleFs
     public (long Free, long Total)? Space(string rel = "")
     {
         while (rel.Length > 0 && !Directory.Exists(Full(rel))) rel = RelPath.Dir(rel);
-        return GetDiskFreeSpaceEx(Full(rel), out var free, out var total, out _) && total > 0 ? ((long)free, (long)total) : null;
+        return Platform.Space(Full(rel));
     }
 
-    public Battery? Battery() => null;
+    public long? Size(string rel, CancellationToken cancel)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 12, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        long total = 0;
+        foreach (var file in new DirectoryInfo(Full(rel)).EnumerateFiles("*", options))
+        {
+            cancel.ThrowIfCancellationRequested();
+            total += file.Length;
+        }
+        return total;
+    }
 
-    // DriveInfo ne connaît que les lettres de lecteur : ceci marche aussi pour un partage réseau (\\KNULLI\share).
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
-    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static extern bool GetDiskFreeSpaceEx(string folder, out ulong free, out ulong total, out ulong allFree);
+    /// <summary>Change dès que le fichier est remplacé ; null s'il n'existe pas.</summary>
+    public string? Stamp(string rel) => new FileInfo(Full(rel)) is { Exists: true } file ? $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : null;
+
+    public Battery? Battery() => null;
 
     public void Dispose() { }
 }
@@ -534,6 +547,9 @@ public sealed class SshFs : IConsoleFs
 
     public (long Free, long Total)? Space(string rel = "") =>
         ReadSpace(Exec($"d={Quote(Full(rel))}; while [ ! -e \"$d\" ] && [ \"$d\" != / ]; do d=$(dirname \"$d\"); done; df -Pk \"$d\"", TimeSpan.FromSeconds(15), repeat: true));
+
+    public long? Size(string rel, CancellationToken cancel) =>
+        long.TryParse(Exec($"du -sk {Quote(Full(rel))} 2>/dev/null", TimeSpan.FromSeconds(30), repeat: false).Split('\t', ' ')[0], out var kilobytes) ? kilobytes * 1024 : null;
 
     /// <summary>« /dev/mmcblk1p1 122000000 84000000 38000000 69% /userdata » : taille, utilisé et libre, en Ko.</summary>
     internal static (long Free, long Total)? ReadSpace(string output)

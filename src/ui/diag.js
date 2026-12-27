@@ -5,12 +5,19 @@ const DG = { target: null, data: null, turn: null };
 const DIAG_ICON = { bad: '⛔', maybe: '⚠️', info: 'ℹ️', ok: '✅' };
 const diagDate = (date) => new Date(date).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** @param game Sans jeu : toute la console. */
-async function openDiag(game = null) {
+/** Ouvre la fenêtre sans rien lire : c'est l'utilisateur qui lance l'analyse. @param game Sans jeu : toute la console. */
+function openDiag(game = null) {
   if (!S.profileId) return;
   DG.target = game ? { profile: S.profileId, system: S.system.id, game: game.path, name: game.name } : { profile: S.profileId };
+  DG.turn = DG.data = null;
+  $('diagOf').textContent = '— ' + (game?.name ?? profile().name);
+  $('diagInfo').textContent = '';
+  $('diagAll').hidden = $('diagAgain').hidden = $('diagCopy').hidden = true;
+  $('diagList').replaceChildren(h('div', { class: 'save-empty' },
+    h('b', {}, game ? t('Chercher pourquoi ce jeu plante') : t('Chercher les jeux qui plantent')),
+    h('p', {}, game ? t('RetroScrap lit le journal de ce jeu et vérifie son fichier.') : t('RetroScrap lit les journaux de la console et vérifie ses images de disque.')),
+    h('button', { class: 'primary diag-start', type: 'button', onclick: runDiag }, t('Lancer l’analyse'))));
   if (!$('diagDialog').open) $('diagDialog').showModal();
-  await runDiag();
 }
 
 async function runDiag() {
@@ -20,6 +27,7 @@ async function runDiag() {
   $('diagOf').textContent = '— ' + (name ?? profile().name);
   $('diagInfo').textContent = '';
   $('diagAll').hidden = !name;
+  $('diagAgain').hidden = $('diagCopy').hidden = false;
   $('diagCopy').disabled = $('diagAgain').disabled = true;
   $('diagList').replaceChildren(h('div', { class: 'loading' }, name ? t('Lecture du journal et du fichier du jeu…') : t('Lecture des journaux de la console…')));
   try {

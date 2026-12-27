@@ -8,9 +8,9 @@ const GAMELIST_ROLES = [
 // Cocoon (lanceur Android) : ses propres sortes d'images, pas de vidéo ni de description.
 const COCOON_ROLES = [
   { id: 'thumbnail', label: t('Icône'), tag: 'icon' },
-  { id: 'fanart', label: t('Bannière'), tag: 'hero' },
   { id: 'marquee', label: t('Logo'), tag: 'logo' },
   { id: 'image', label: t('Capture'), tag: 'screenshot' },
+  { id: 'fanart', label: t('Bannière'), tag: 'hero' },
 ];
 const isCocoon = () => S.systems[0]?.frontend === 'cocoon';
 const roles = () => (isCocoon() ? COCOON_ROLES : GAMELIST_ROLES);
@@ -265,6 +265,20 @@ const SYSTEM_NAMES = {
   'pico-8': 'PICO-8', pico8: 'PICO-8', tic80: 'TIC-80', openbor: 'OpenBOR', easyrpg: 'EasyRPG',
 };
 
+// Noms abrégés, là où la place manque. Les autres : leur nom s'il est court, sinon celui de leur dossier.
+const SHORT_NAMES = {
+  ports: 'Ports', gb: 'GB', gbc: 'GBC', gba: 'GBA', nds: 'NDS', ds: 'NDS', '3ds': '3DS', n3ds: '3DS', fds: 'FDS', snes: 'SNES', sfc: 'SFC', n64: 'N64',
+  virtualboy: 'VB', gamecube: 'GC', gc: 'GC', switch: 'Switch', 'switch 2': 'Switch 2', switch2: 'Switch 2', megadrive: 'MD', mastersystem: 'SMS', gamegear: 'GG',
+  sega32x: '32X', dreamcast: 'DC', psx: 'PS1', ps2: 'PS2', ps3: 'PS3', psvita: 'Vita', vita: 'Vita', pcengine: 'PCE', pcenginecd: 'PCE CD',
+  ngp: 'NGP', ngpc: 'NGPC', neogeocd: 'NeoGeo CD', wonderswan: 'WS', wonderswancolor: 'WSC', atari2600: 'A2600', atari7800: 'A7800', atarilynx: 'Lynx',
+  fbneo: 'FBNeo', dos: 'DOS', c64: 'C64', zxspectrum: 'ZX', xbox360: 'X360', x360: 'X360',
+};
+function shortName(system) {
+  const id = system.id.toLowerCase();
+  const name = SYSTEM_NAMES[id] ?? system.name;
+  return SHORT_NAMES[id] ?? (name.length > 10 && system.id.length < name.length ? system.id : name);
+}
+
 /* --- Systèmes masqués --- */
 
 // Choix de l'utilisateur, par console : { gba: true (affiché), cannonball: false (masqué) }.
@@ -273,6 +287,7 @@ function systemChoices() {
 }
 
 /** Masqué d'office : aucun jeu, ou un seul « jeu » dans un dossier qui n'est pas une console connue (cannonball, odcommander…). */
+const logoUrl = (id) => '/sys/' + encodeURIComponent(id.toLowerCase()) + '?v=2';   // le numéro change avec les dessins : l'ancien reste un jour en mémoire
 const uselessSystem = (system) => system.count === 0 || (system.count === 1 && !SYSTEM_NAMES[system.id.toLowerCase()]);
 
 function systemVisible(system) {
@@ -299,7 +314,7 @@ function systemItem(system, visible) {
     title: system.id,
     onclick: () => selectSystem(system),
   },
-    h('img', { class: 'sys-icon', src: '/sys/' + encodeURIComponent(system.id.toLowerCase()), alt: '' }),
+    h('img', { class: 'sys-icon', src: logoUrl(system.id), alt: '' }),
     h('span', { class: 'name sys-name' }, pretty ?? system.name, pretty ? h('small', {}, system.id) : null),
     h('span', { class: 'count' }, String(system.count)),
     eye);
@@ -325,21 +340,27 @@ async function selectSystem(system) {
   await loadGames();
 }
 
+/** Prévient la disposition Android (android/ui/mobile.js) : console, système ou jeu choisi. */
+const viewChanged = () => document.dispatchEvent(new Event('viewchange'));
+
 async function loadGames(keepPath) {
   const box = $('games');
   if (!keepPath) {
     seen.games.clear();
     box.replaceChildren(h('div', { class: 'loading' }, t('Chargement…')));
   }
+  const system = S.system;
   try {
-    S.games = await api('/api/games?' + q({ profile: S.profileId, system: S.system.id }));
+    const games = await api('/api/games?' + q({ profile: S.profileId, system: system.id }));
+    if (S.system !== system) return;   // un autre système a été choisi entre-temps
+    S.games = games;
     renderGames();
     if (keepPath) {
       const found = S.games.find((g) => g.path === keepPath);
       if (found) { S.game = found; renderGames(); renderHeader(); renderSlots(); fillInfo(); }
     }
   } catch (error) {
-    box.replaceChildren(h('div', { class: 'error-box' }, error.message));
+    if (S.system === system) box.replaceChildren(h('div', { class: 'error-box' }, error.message));
   }
 }
 
@@ -353,7 +374,7 @@ const STATUS_ICONS = [
   { id: 'fanart', label: 'Bannière', svg: '<rect x="1.5" y="4.5" width="13" height="7" rx="1.2"/><path d="M2.5 10.5l3-2.5 2 1.6 2.5-2.3 3.5 3"/>' },
 ];
 /** Ce que la console affiche vraiment pour un jeu. */
-const statusIds = () => (isCocoon() ? ['thumbnail', 'fanart', 'marquee', 'image'] : ['image', 'marquee', 'video', 'desc']);
+const statusIds = () => (isCocoon() ? ['thumbnail', 'marquee', 'image', 'fanart'] : ['image', 'marquee', 'video', 'desc']);
 
 const iconModels = new Map();
 
@@ -408,7 +429,8 @@ function visibleGames() {
 }
 
 /** Les scripts rangés dans les sous-dossiers des ports ne sont pas des jeux : le scrap automatique les ignore. */
-const countsAsGame = (g) => !g.hidden && !(S.system?.id.toLowerCase() === 'ports' && g.folder);
+const gameOf = (system) => (g) => !g.hidden && !(system?.id.toLowerCase() === 'ports' && g.folder);
+const countsAsGame = (g) => gameOf(S.system)(g);
 
 function renderGames() {
   const scripts = S.games.filter((g) => g.folder && !g.hidden);
@@ -449,6 +471,7 @@ function onInfoInput() {
     length ? t('description renseignée') : t('pas de description'),
     $('date').value ? t('sortie le {date}', { date: formatDate($('date').value) }) : t('pas de date'),
   ];
+  if (onAndroid()) parts.length = 1;   // une seule ligne sur un petit écran
   $('infoBoxSummary').textContent = `${t('Description et date')} · ${parts.join(', ')}${changed ? ' · ' + t('modifié') : ''}`;
   updateSaveBar();
 }
@@ -508,6 +531,7 @@ function clearGame() {
   $('game').hidden = true;
   $('empty').hidden = false;
   updateSaveBar();
+  viewChanged();
 }
 
 
@@ -529,6 +553,7 @@ function selectGame(game) {
   $('query').value = game.search;
   $('lrSystem').value = S.system.libretro ?? '';
   $('customUrl').value = '';
+  viewChanged();
   runSearch();
 }
 
@@ -542,7 +567,8 @@ function renderHeader() {
   $('gameDiag').hidden = false;
   $('toggleHidden').hidden = $('infoBox').hidden = isCocoon();
   $('cocoonNote').hidden = !isCocoon();
-  $('customVideo').closest('label').hidden = isCocoon();
+  const noVideo = $('customVideo').closest('label').hidden = isCocoon() || onAndroid();
+  $('customVideo').closest('details').querySelector('summary').textContent = noVideo ? t('Ajouter ma propre image') : t('Ajouter ma propre image ou vidéo');
   $('toggleHidden').textContent = S.game.hidden ? t('Réafficher sur la console') : t('Masquer sur la console');
 }
 
@@ -629,10 +655,9 @@ function selectRole(role) {
   $('videoPanel').hidden = role !== 'video' || !S.videoSource;
   renderSlots();
   renderCandidates();
-  if (role === 'video') { loadArchiveVideos(); loadLibraryVideos(); }
+  if (role === 'video' && !onAndroid()) { loadArchiveVideos(); loadLibraryVideos(); }
 }
 
-/** Vidéos d'archive.org, cherchées seulement quand on ouvre la case Vidéo (une fois par recherche). */
 /** Extraits déjà préparés pour un jeu au nom proche (sur n'importe quelle console) : rien à refaire. */
 async function loadLibraryVideos() {
   const game = S.game?.name;
@@ -643,6 +668,7 @@ async function loadLibraryVideos() {
   } catch { /* la bibliothèque est un bonus */ }
 }
 
+/** Vidéos d'archive.org, cherchées seulement quand on ouvre la case Vidéo (une fois par recherche). */
 async function loadArchiveVideos() {
   const query = $('query').value.trim();
   if (!query || S.archive?.query === query) return;
@@ -789,7 +815,7 @@ async function runSearch() {
     } finally {
       if (seq === S.searchSeq) { S.loading--; renderCandidates(); }
     }
-  }), S.role === 'video' ? loadArchiveVideos() : null]);
+  }), S.role === 'video' && !onAndroid() ? loadArchiveVideos() : null]);
   if (seq !== S.searchSeq) return;
   // Aucun nom assez proche : on montre quand même le premier résultat, à l'utilisateur de juger.
   if (!S.selected.size && S.matches.length) await toggleMatch(S.matches[0]);
@@ -899,6 +925,13 @@ function renderCandidates() {
   if (!S.game) return;
   // Les vidéos n'apparaissent que dans la case Vidéo, et inversement.
   const videoRole = S.role === 'video';
+  // FFmpeg, qui prépare les extraits, n'existe pas sur Android : on peut y voir la vidéo du jeu et la retirer, pas en ajouter.
+  if (videoRole && onAndroid()) {
+    $('kinds').replaceChildren();
+    $('styleRow').hidden = $('moreCandidates').hidden = true;
+    $('candidates').replaceChildren(h('div', { class: 'loading done' }, t('Pour ajouter une vidéo, utilise RetroScrap sur un PC Windows. Ici, tu peux voir celle du jeu ou la retirer.')));
+    return;
+  }
   const all = allCandidates().filter((c) => (c.role === 'video') === videoRole);
   const kinds = [...new Set(all.filter((c) => c.source !== 'custom').map((c) => c.kind))];
   if (S.kind !== 'role' && S.kind !== 'all' && !kinds.includes(S.kind)) S.kind = 'role';
@@ -920,7 +953,7 @@ function renderCandidates() {
     return;
   }
   if (!shown.length) {
-    grid.replaceChildren(h('div', { class: 'loading' }, videoRole
+    grid.replaceChildren(h('div', { class: 'loading done' }, videoRole
       ? t('Aucune vidéo trouvée sur Steam ni sur Archive.org. Essaie un autre nom (en anglais, « trailer », « gameplay »…) ou « Vidéo du PC… ».')
       : S.matches.length
       ? t('Aucune image de ce type. Essaie l’onglet « Tout » ou un autre résultat.')
@@ -1416,6 +1449,7 @@ async function start() {
   startUpdates();
   // Premier lancement : on ouvre directement l'ajout d'une console.
   if (!S.state.profiles.length) $('openSettings').click();
+  document.dispatchEvent(new Event('started'));
 }
 // Les fichiers suivants (shapes.js, update.js…) doivent être chargés avant de commencer.
 document.addEventListener('DOMContentLoaded', () => start().catch((error) => setStatus(error.message, 'bad')));
@@ -1514,12 +1548,13 @@ function showUpload() {
 
 const webview = window.chrome?.webview;   // absent quand la page est ouverte dans un navigateur ordinaire
 const downloads = new Map();
+let tellDownload = (action, id) => webview.postMessage({ action, id });
 
 /** L'encart d'un téléchargement : mis à jour sur place, pour ne pas clignoter ni perdre un clic pendant la progression. */
 function downloadCard(d) {
   const running = d.state === 'running';
   if (d.cardState !== d.state) {
-    const send = (action) => () => webview.postMessage({ action, id: d.id });
+    const send = (action) => () => tellDownload(action, d.id);
     const close = () => { downloads.delete(d.id); renderDownloads(); };
     const card = h('div', { class: `download ${d.state}${d.card ? '' : ' fresh'}` },
       h('b', {}, `${running ? '⬇' : d.state === 'done' ? '✅' : '⚠'} ${d.name}`),
@@ -1552,8 +1587,8 @@ function renderDownloads() {
   if (cards.length !== box.children.length || cards.some((card, i) => box.children[i] !== card)) box.replaceChildren(...cards);
 }
 
-webview?.addEventListener('message', ({ data }) => {
-  if (data?.type !== 'download') return;
+webview?.addEventListener('message', ({ data }) => { if (data?.type === 'download') downloadNews(data); });
+function downloadNews(data) {
   const known = downloads.get(data.id);
   const download = Object.assign(known ?? {}, data);
   if (!known) {
@@ -1570,7 +1605,7 @@ webview?.addEventListener('message', ({ data }) => {
     }, 10_000);
   }
   renderDownloads();
-});
+}
 // La notification suit la fenêtre du dessus : dans une fenêtre fermée elle serait invisible, derrière une autre, non cliquable.
 for (const event of ['close', 'toggle']) document.addEventListener(event, () => { if (downloads.size) renderDownloads(); }, true);
 
@@ -1712,7 +1747,7 @@ async function uploadGames(entries) {
     const { existing, sizes, free } = await api('/api/upload/check', { json: { ...target, paths: files.map((f) => f.rel) } });
     if (existing.length) {
       const list = existing.slice(0, 8).join('\n') + (existing.length > 8 ? '\n' + t('… et {n} autre(s)', { n: existing.length - 8 }) : '');
-      if (!confirm(t('{n} fichier(s) existent déjà sur la console :', { n: existing.length }) + `\n\n${list}\n\n` + t('OK = les remplacer · Annuler = ne pas les envoyer'))) {
+      if (!confirm(t('{n} fichier(s) {existe|existent} déjà sur la console :', { n: existing.length }) + `\n\n${list}\n\n` + t('OK = les remplacer · Annuler = ne pas les envoyer'))) {
         const skip = new Set(existing);
         files = files.filter((f) => !skip.has(f.rel));
         if (!files.length) { toast(t('Rien de nouveau à envoyer.')); return; }
@@ -1725,7 +1760,7 @@ async function uploadGames(entries) {
   const { sentCount, failure } = await transferFiles(files, system.id, (item) => '/api/upload?' + q({ ...target, path: item.rel }), uploadLanes(target.profile));
 
   const reloadHint = profile()?.mode === 'ssh' ? ' ' + t('Pense à « Recharger la console » pour les voir dessus.') : '';
-  if (failure) toast(`${failure.message} ` + t('({sent}/{n} fichier(s) envoyés)', { sent: sentCount, n: files.length }), true);
+  if (failure) toast(`${failure.message} ` + t('({sent}/{n} fichier(s) envoyé(s))', { sent: sentCount, n: files.length }), true);
   else toast(t('{n} fichier(s) envoyé(s) dans {system}.', { n: sentCount, system: system.id }) + reloadHint);
   if (sentCount && S.system === system && target.profile === S.profileId) {
     await loadGames(S.game?.path);
@@ -1854,6 +1889,9 @@ const fileDate = (iso) => {
 };
 const fileSize = (bytes) => bytes < 1024 ? `${bytes} ${t('o')}` : bytes < 1 << 20 ? `${(bytes / 1024).toFixed(0)} ${t('Ko')}` : megabytes(bytes);
 
+/** « Chargement… », seulement si la lecture se voit : un dossier lu tout de suite remplace l'ancien d'un coup. */
+const loadingSoon = () => setTimeout(() => $('filesList').replaceChildren(h('div', { class: 'loading' }, t('Chargement…'))), 200);
+
 async function openFiles(path) {
   if (!S.profileId) return;
   const p = profile();
@@ -1861,12 +1899,16 @@ async function openFiles(path) {
     FX.profile = S.profileId;
     FX.path = null;
   }
+  $('filesConsole').textContent = '— ' + p.name;
+  if (FX.path === null) { FX.entries = []; $('filesCrumbs').replaceChildren(); $('filesList').replaceChildren(); }   // la liste de la console précédente
+  $('filesList').inert = true;
+  if (!$('files').open) $('files').showModal();
+  const slow = loadingSoon();
   try {
     const info = await api(fxUrl('info'));
     FX.roms = info.roms;
-  } catch (error) { toast(error.message, true); return; }
-  $('filesConsole').textContent = '— ' + p.name;
-  if (!$('files').open) $('files').showModal();
+  } catch (error) { toast(error.message, true); $('files').close(); return; }
+  finally { clearTimeout(slow); }
   await fxGo(path ?? FX.path ?? FX.roms);
 }
 
@@ -1875,15 +1917,17 @@ async function fxGo(path) {
   FX.selected.clear();
   FX.anchor = null;
   renderCrumbs();
-  $('filesList').replaceChildren(h('div', { class: 'loading' }, t('Chargement…')));
-  try {
-    FX.entries = await api(fxUrl('list', { path }));
-    renderFiles();
-  } catch (error) {
-    FX.entries = [];
-    $('filesList').replaceChildren(h('div', { class: 'error-box' }, error.message));
-  }
-  $('filesList').focus();
+  const list = $('filesList');
+  list.inert = true;   // l'ancienne liste ne répond plus
+  const slow = loadingSoon();
+  let entries = [], failed = null;
+  try { entries = await api(fxUrl('list', { path })); } catch (error) { failed = error; }
+  clearTimeout(slow);
+  if (FX.path !== path) return;   // un autre dossier a été ouvert entre-temps
+  list.inert = false;
+  FX.entries = entries;
+  if (failed) list.replaceChildren(h('div', { class: 'error-box' }, failed.message)); else renderFiles();
+  list.focus();
 }
 
 function renderCrumbs() {
@@ -2039,7 +2083,7 @@ async function fxUpload(files) {
     if (existing.length) {
       const names = existing.map((p) => p.slice(folder ? folder.length + 1 : 0));
       const list = names.slice(0, 8).join('\n') + (names.length > 8 ? '\n' + t('… et {n} autre(s)', { n: names.length - 8 }) : '');
-      if (!confirm(t('{n} élément(s) existent déjà :', { n: names.length }) + `\n\n${list}\n\n` + t('OK = les remplacer · Annuler = ne pas les envoyer'))) {
+      if (!confirm(t('{n} élément(s) {existe|existent} déjà :', { n: names.length }) + `\n\n${list}\n\n` + t('OK = les remplacer · Annuler = ne pas les envoyer'))) {
         const skip = new Set(names);
         files = files.filter((f) => !skip.has(f.rel));
         if (!files.length) { toast(t('Rien de nouveau à envoyer.')); return; }
@@ -2051,7 +2095,7 @@ async function fxUpload(files) {
   const { sentCount, failure } = await transferFiles(files, folder || t('la carte'),
     (item) => fxUrl('upload', { path: joinPath(folder, item.rel) }), uploadLanes(FX.profile));
   if (sentCount) FX.changed = true;
-  if (failure) toast(`${failure.message} ` + t('({sent}/{n} fichier(s) envoyés)', { sent: sentCount, n: files.length }), true);
+  if (failure) toast(`${failure.message} ` + t('({sent}/{n} fichier(s) envoyé(s))', { sent: sentCount, n: files.length }), true);
   else toast(t('{n} fichier(s) envoyé(s).', { n: sentCount }));
   if ($('files').open && FX.path === folder) await fxGo(folder);
 }
@@ -2185,7 +2229,7 @@ async function recheckFfmpeg() {
 let webviewPoll = null;
 
 async function loadWebview() {
-  const s = await api('/api/webview').catch(() => null);
+  const s = onAndroid() ? null : await api('/api/webview').catch(() => null);
   const box = $('webviewBox');
   if (!s) { box.replaceChildren(); return s; }
   const busy = ['download', 'verify', 'install'].includes(s.install.step);

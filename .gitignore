@@ -7,6 +7,11 @@ src/bin/
 src/obj/
 publish/
 
+# Application Android
+android/bin/
+android/obj/
+*.keystore
+
 # Divers
 *.rstmp
 *.user

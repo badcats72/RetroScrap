@@ -1,0 +1,82 @@
+/* Écran du haut (stage.js) : rien à lire de près, tout se voit de loin.
+   Les tailles suivent la hauteur de l'écran : même allure en 640×480 (RG DS) et en 1920×1080 (AYN Thor, écran ajouté de Retroid).
+   Au-delà de 3:2 (16:9, 5:3) le jeu tient sur deux colonnes ; en deçà (4:3) tout s'empile, voir la fin du fichier. */
+html { -webkit-tap-highlight-color: transparent; --u: min(1vh, .75vw); }
+body { display: block; position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; font: 500 calc(var(--u) * 2.9)/1.4 Roboto, system-ui, sans-serif;
+  background: radial-gradient(90vw 90vh at 85% 0, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%), var(--bg); }
+@supports not (color: color-mix(in srgb, red, blue)) { body { background: var(--bg); } }
+p { color: var(--muted); }
+p:empty { display: none; }
+h1 { font-size: calc(var(--u) * 7.4); line-height: 1.1; font-weight: 700; text-wrap: balance; }
+em { font-style: normal; font-size: .82em; font-weight: 650; margin-left: .7em; padding: .15em .7em; border-radius: 2em; background: var(--accent); color: var(--accent-ink); }
+#back { position: absolute; inset: calc(var(--u) * -6); background: center / cover no-repeat; filter: blur(calc(var(--u) * 3.2)) brightness(.42) saturate(1.25); }
+[data-kind]:not([data-kind=game]) #back { display: none; }
+#view { position: absolute; inset: 0; }
+#view.enter { animation: fade-in .18s ease both; }
+
+#swap { position: absolute; right: 2.4vh; bottom: 2.4vh; width: max(9vh, 44px); height: max(9vh, 44px); padding: 0; border: 0; border-radius: 50%; background: var(--panel-2); color: var(--muted); font-size: calc(var(--u) * 4); }
+
+.middle { height: 100%; padding: 0 6vw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 2.4); text-align: center; }
+.middle .logo { height: calc(var(--u) * 34); max-width: 80vw; object-fit: contain; filter: var(--logo); }
+.middle .shape { width: calc(var(--u) * 30); height: calc(var(--u) * 30); color: var(--text); }
+.shape svg { stroke-width: 1.1; }
+.middle p { font-size: calc(var(--u) * 3.6); }
+
+/* Un système : ses pochettes en mur, son nom devant */
+.wall { position: absolute; inset: -14vh -8vw -14vh 40vw; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 22), 1fr)); gap: calc(var(--u) * 2.4); align-content: center; transform: rotate(-7deg);
+  -webkit-mask-image: linear-gradient(90deg, transparent 4%, #000 40%); }
+.wall img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: calc(var(--u) * 2); background: var(--panel-2); animation: fade-in .22s ease both; animation-delay: calc(var(--i) * 7ms); }
+.few { position: absolute; inset: 0 5vw 0 46vw; display: flex; align-items: center; justify-content: center; gap: 2vw; }
+.few img { flex: 0 1 calc(var(--u) * 34); min-width: 0; aspect-ratio: 1; object-fit: cover; border-radius: calc(var(--u) * 2.4); box-shadow: 0 1vh 3vh #0008; }
+.system { position: absolute; left: 6vw; top: 0; bottom: 0; width: 44vw; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 1.6); }
+.system .sys { width: calc(var(--u) * 34); height: calc(var(--u) * 34); margin: calc(var(--u) * -4) 0 calc(var(--u) * -2) calc(var(--u) * -4); object-fit: contain; filter: var(--sys-icon); }   /* le dessin a une marge autour de lui */
+.system p { font-size: calc(var(--u) * 3.6); }
+.middle .sys { width: calc(var(--u) * 42); height: calc(var(--u) * 42); margin: calc(var(--u) * -4) 0; object-fit: contain; filter: var(--sys-icon); }
+.facts { list-style: none; margin: calc(var(--u) * 1) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: calc(var(--u) * 1.4); }
+.facts li { padding: calc(var(--u) * .9) calc(var(--u) * 2.4); border-radius: 9em; background: var(--panel-2); font-size: calc(var(--u) * 3.6); font-weight: 600; animation: fade-in .3s ease both; }
+.system .advice { margin-top: 3vh; font-size: calc(var(--u) * 2.8); }
+
+/* Un jeu : à gauche son nom, à droite la case en cours en grand, en bas toutes ses cases */
+[data-kind=game] { --bg: #101218; color: #fff; }   /* toujours sur fond sombre : celui d'une image du jeu, ou uni s'il n'en a pas */
+[data-kind=game] p { color: #ffffffb8; }
+[data-kind=game] #view { display: grid; grid-template: "about focus" minmax(0, 1fr) "strip strip" auto / 42% minmax(0, 1fr); gap: 3vh 4vw; padding: 6vh 4vw 4vh; }
+.caption { grid-area: about; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 1.8); text-shadow: 0 .3vh 1.2vh #000a; }
+.origin { display: flex; align-items: center; gap: calc(var(--u) * 1.4); }
+.origin .sys { width: calc(var(--u) * 9); height: calc(var(--u) * 9); margin: calc(var(--u) * -1.5) 0; object-fit: contain; }
+.game-logo { max-width: 100%; max-height: 30vh; object-fit: contain; object-position: left; align-self: flex-start; filter: drop-shadow(0 .6vh 2vh #000a); }
+.caption h1 { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
+.caption h1.second { font-size: calc(var(--u) * 4); font-weight: 600; }
+.caption .text { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.focus { grid-area: focus; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.focus img, .focus video { max-width: 100%; max-height: 100%; min-width: 45%; object-fit: contain; border-radius: calc(var(--u) * 2); filter: drop-shadow(0 1vh 3.4vh #000a); }
+.focus img.quick { width: 100%; height: 100%; border-radius: 0; }
+.focus span { height: 80%; aspect-ratio: 4 / 3; max-width: 100%; display: grid; place-items: center; border: calc(var(--u) * .4) dashed #ffffff40; border-radius: calc(var(--u) * 3); color: #ffffff90; }
+.strip { grid-area: strip; display: flex; gap: 1.6vw; min-width: 0; }
+.strip button { flex: 1; min-width: 0; min-height: calc(var(--u) * 11); display: flex; align-items: center; gap: 1.2vw; padding: calc(var(--u) * 1.2) 1.2vw; border: calc(var(--u) * .35) solid transparent; border-radius: calc(var(--u) * 2.4); background: #ffffff1a; color: #fff; font-size: calc(var(--u) * 2.8); text-align: left; overflow: hidden; }
+.strip button.on { border-color: var(--accent); background: #ffffff2b; }
+.strip button.missing { color: #ffffff80; }
+.strip span { flex: none; width: calc(var(--u) * 9); height: calc(var(--u) * 8); display: flex; align-items: center; justify-content: center; }
+.strip img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: calc(var(--u) * 1); }
+.strip b { min-width: 0; font-weight: inherit; overflow: hidden; text-overflow: ellipsis; }
+.strip em { margin-left: auto; }
+
+/* Écran du haut en 4:3 (RG DS, ou écrans échangés) : la grande image prend toute la largeur */
+@media (max-aspect-ratio: 3/2) {
+  body { font-size: calc(var(--u) * 3.5); }
+  [data-kind=game] #view { grid-template: "about" auto "focus" minmax(0, 1fr) "strip" auto / minmax(0, 1fr); gap: 2.4vh; padding: 4vh 4vw 3vh; }
+  .caption { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 3vw; }
+  .caption .game-logo { grid-row: span 3; max-width: 42vw; max-height: 17vh; }
+  .caption > :not(.game-logo) { grid-column: 2; }
+  .caption:not(:has(.game-logo)) > * { grid-column: 1 / -1; }
+  .caption h1, .caption h1.second { font-size: calc(var(--u) * 5); -webkit-line-clamp: 2; }
+  .caption .text { display: none; }
+  .strip button { flex-direction: column; justify-content: center; gap: calc(var(--u) * .6); font-size: calc(var(--u) * 3); }
+  .strip span { width: 100%; height: calc(var(--u) * 7); }
+  .strip b { max-width: 100%; white-space: nowrap; }
+  .strip em { position: absolute; margin: 0; transform: translateY(calc(var(--u) * -3)); }
+  .wall { left: 30vw; }
+  .system { left: 5vw; width: 52vw; text-shadow: 0 0 2vh var(--bg), 0 0 1vh var(--bg); }
+  .system h1 { font-size: calc(var(--u) * 6.6); }
+  .few { left: 52vw; }
+  .few img:nth-child(n+3) { display: none; }
+}

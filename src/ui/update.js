@@ -59,17 +59,22 @@ function renderUpdate() {
 
   $('updateText').textContent = t('La version {latest} est disponible. Tu utilises la {current}.', s);
   $('updateNote').hidden = !s.automatic;
+  if (onAndroid()) $('updateNote').textContent = t('Android te demandera de confirmer l’installation. Tes consoles et tes réglages sont gardés.')
+    + (s.allowed ? '' : ' ' + t('La première fois, il faut aussi autoriser RetroScrap à installer des applications : active l’interrupteur quand il s’affiche.'));
   $('updateNews').href = s.page;
   const box = $('updateState');
   const parts = [];
   if (s.step === 'download') parts.push(h('div', {}, `${t('Téléchargement…')} ${megabytes(s.done)} / ${megabytes(s.total)}`));
   else if (s.step === 'verify') parts.push(h('div', {}, t('Vérification du fichier…')));
-  else if (s.step === 'ready') parts.push(h('div', {}, upMustWait()
-    ? t('La mise à jour est prête. Attends la fin du transfert ou du scrap automatique, puis redémarre.')
-    : t('La mise à jour est prête. RetroScrap va se fermer, puis se rouvrir tout seul.')));
-  else if (s.step === 'restart') parts.push(h('div', {}, t('RetroScrap se ferme et se rouvre dans quelques secondes…')));
+  else if (s.step === 'ready') parts.push(h('div', {}, onAndroid()
+    ? upMustWait() ? t('La mise à jour est prête. Attends la fin du transfert ou du scrap automatique, puis installe-la.')
+      : t('La mise à jour est prête. Confirme l’installation, puis touche « Ouvrir ».')
+    : upMustWait() ? t('La mise à jour est prête. Attends la fin du transfert ou du scrap automatique, puis redémarre.')
+      : t('La mise à jour est prête. RetroScrap va se fermer, puis se rouvrir tout seul.')));
+  else if (s.step === 'restart') parts.push(h('div', {}, onAndroid() ? t('Ouverture de l’installation…') : t('RetroScrap se ferme et se rouvre dans quelques secondes…')));
   else if (s.step === 'failed') parts.push(h('div', { class: 'notice' }, s.error));
-  if (!s.automatic) parts.push(h('div', {}, t('RetroScrap ne peut pas se remplacer tout seul ici. Télécharge la nouvelle version, ferme RetroScrap, puis remplace l’ancien fichier.')));
+  if (!s.automatic) parts.push(h('div', {}, onAndroid() ? t('RetroScrap ne peut pas se mettre à jour tout seul cette fois. Installe la nouvelle version depuis sa page.')
+    : t('RetroScrap ne peut pas se remplacer tout seul ici. Télécharge la nouvelle version, ferme RetroScrap, puis remplace l’ancien fichier.')));
   if (upLoading()) parts.push(h('div', { class: 'upload-track' }, h('div', { class: 'ffmpeg-bar', style: `width:${s.step === 'download' && s.total ? (s.done / s.total) * 100 : 100}%` })));
   box.hidden = !parts.length;
   box.replaceChildren(...parts);
@@ -77,7 +82,7 @@ function renderUpdate() {
   const go = $('updateGo');
   go.disabled = upLoading() || s.step === 'restart' || (s.step === 'ready' && upMustWait());
   go.textContent = !s.automatic ? t('Ouvrir la page de téléchargement')
-    : s.step === 'ready' || s.step === 'restart' ? t('Redémarrer maintenant')
+    : s.step === 'ready' || s.step === 'restart' ? (onAndroid() ? t('Installer') : t('Redémarrer maintenant'))
     : s.step === 'failed' ? t('Réessayer')
     : `${t('Mettre à jour')} (${megabytes(s.size)})`;
   $('updateLater').disabled = s.step === 'restart';

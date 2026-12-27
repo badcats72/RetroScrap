@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace RetroScrap;
 
@@ -29,7 +30,15 @@ public static partial class Tr
     }
 
     public static string F(string french, params object?[] args) =>
-        args.Length == 0 ? T(french) : string.Format(CultureInfo.CurrentCulture, T(french), args);
+        args.Length == 0 ? T(french) : string.Format(CultureInfo.CurrentCulture, args.OfType<int>().Any() ? Count(T(french), args.OfType<int>().First()) : T(french), args);
+
+    /// <summary>« système(s) trouvé(s) » s'accorde avec le nombre, et « sistema/i » s'écrit « sistem((a|i)) ». Comme t() dans ui/i18n.js.</summary>
+    private static string Count(string text, int n)
+    {
+        var one = Lang is "fr" or "pt" ? Math.Abs(n) < 2 : n == 1;
+        text = Regex.Replace(text, @"\(\(([^|()]*)\|([^|()]*)\)\)", m => m.Groups[one ? 1 : 2].Value);
+        return Regex.Replace(text, @"(?<=\p{L})\((\p{L}{1,3})\)", m => one ? "" : m.Groups[1].Value);
+    }
 
     /// <summary>Langue de la boutique Steam pour les descriptions.</summary>
     public static string SteamLanguage => Lang switch

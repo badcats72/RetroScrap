@@ -1,0 +1,82 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RetroScrap</RootNamespace>
+    <AssemblyName>RetroScrap</AssemblyName>
+    <ApplicationId>io.github.badcats72.retroscrap</ApplicationId>
+    <ApplicationTitle>RetroScrap</ApplicationTitle>
+    <Version>1.0.0</Version>
+    <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- 1.5.0 → 10500 : Android n’installe par-dessus que ce qui porte un numéro plus grand. -->
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse($(Version)).Major), 10000)), $([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse($(Version)).Minor), 100)), $([System.Version]::Parse($(Version)).Build)))))</ApplicationVersion>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)\..=/_</PathMap>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Le serveur web de .NET n'est pas livré pour Android : ses fichiers viennent du paquet pour Linux, seul le code commun à tous les systèmes sert. -->
+    <AspNetVersion>10.0.14</AspNetVersion>
+    <AspNetPackage>microsoft.aspnetcore.app.runtime.linux-arm64</AspNetPackage>
+  </PropertyGroup>
+
+  <!-- Tout le code est traduit d'avance pour le processeur : l'application s'ouvre deux fois plus vite, pour une dizaine de Mo de plus. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
+  <!-- Tout le code est celui de l'application PC, sauf src/Windows. -->
+  <ItemGroup>
+    <Compile Include="..\src\*.cs" LinkBase="Commun" />
+    <EmbeddedResource Include="..\src\ui\**" LogicalName="ui/%(Filename)%(Extension)" LinkBase="ui" />
+    <EmbeddedResource Include="ui\**" LogicalName="ui/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\src\gbatemp.tsv" LogicalName="gbatemp.tsv" LinkBase="ui" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Remove="Android.App" />
+    <Using Remove="Android.Widget" />
+    <Using Include="System.Net.Http.Json" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <!-- SSH.NET en demande une version plus ancienne que celle d'ASP.NET : une seule doit rester. -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.0" ExcludeAssets="all" />
+    <PackageDownload Include="$(AspNetPackage)" Version="[$(AspNetVersion)]" />
+  </ItemGroup>
+
+  <Target Name="AddAspNet" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <AspNetFile Include="$(NuGetPackageRoot)$(AspNetPackage)\$(AspNetVersion)\runtimes\linux-arm64\lib\net10.0\*.dll" />
+      <Reference Include="@(AspNetFile)" Private="true" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Les routes de WebApi.cs sont préparées à la compilation : les fabriquer sur la console prenait plus de deux secondes à chaque ouverture. -->
+  <PropertyGroup>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.AspNetCore.Http.Generated</InterceptorsNamespaces>
+  </PropertyGroup>
+  <Target Name="AddRouteGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Include="$(NetCoreTargetingPackRoot)\Microsoft.AspNetCore.App.Ref\*\analyzers\dotnet\cs\Microsoft.AspNetCore.Http.RequestDelegateGenerator.dll" />
+    </ItemGroup>
+  </Target>
+
+</Project>

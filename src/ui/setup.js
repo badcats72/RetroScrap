@@ -38,6 +38,13 @@ function stopAdding() { AD.run++; }
 
 function showStart() {
   AD.run++;
+  if (onAndroid()) {
+    addStep(
+      stepButton('🎮 ' + t('Gérer les jeux de cet appareil'), chooseDevice, 'primary big-action'),
+      h('p', { class: 'muted' }, t('RetroScrap peut aussi gérer une autre console, en Wi-Fi :')),
+      h('div', { class: 'row' }, stepButton('📡 ' + t('Détecter automatiquement la console sur le réseau'), searchConsoles)));
+    return;
+  }
   addStep(
     h('p', { class: 'muted' }, t('Allume la console et active son Wi-Fi : RetroScrap la trouve et remplit tout le reste.')),
     stepButton('📡 ' + t('Détecter automatiquement la console sur le réseau'), searchConsoles, 'primary big-action'),
@@ -164,8 +171,7 @@ function askName(draft, back) {
     root ? h('label', {}, t('Dossier des ROMs sur la console'), root) : null,
     key ? h('label', { class: 'check' }, key, ' ' + t('Installer une clé SSH sur la console (facultatif : le mot de passe est déjà enregistré)')) : null,
     h('div', { class: 'row' }, add, stepButton(t('Retour'), back)));
-  name.focus();
-  name.select();
+  if (!onAndroid()) { name.focus(); name.select(); }   // le nom est déjà proposé : pas de clavier tactile pour rien
 }
 
 /** Console enregistrée : on ferme les Paramètres et on l'ouvre. */
@@ -180,31 +186,62 @@ function finishAdding({ id, state, note }) {
   return t('Console ajoutée.');
 }
 
+/* --- L'appareil lui-même (application Android) --- */
+
+const onAndroid = () => S.state?.platform === 'android';
+
+async function chooseDevice() {
+  const current = newRun();
+  addStep(waiting(t('Recherche des jeux sur cet appareil…')));
+  try {
+    const device = await api('/api/device');
+    if (!current()) return;
+    if (device.allowed) { askFolder(device.roots, { name: device.name, os: 'android', example: '/storage/1A2B-3C4D/ROMs' }); return; }
+  } catch (error) {
+    if (current()) addStep(h('div', { class: 'notice' }, error.message), h('div', { class: 'row' }, stepButton(t('Réessayer'), chooseDevice, 'primary'), stepButton(t('Retour'), showStart)));
+    return;
+  }
+  // L'autorisation se donne dans les réglages d'Android : au retour dans l'application, on continue tout seul.
+  const back = () => {
+    if (current() && document.hidden) return;   // départ vers les réglages
+    document.removeEventListener('visibilitychange', back);
+    if (current()) chooseDevice();
+  };
+  document.addEventListener('visibilitychange', back);
+  addStep(
+    h('p', {}, t('Pour lire tes jeux et y ajouter des images, RetroScrap a besoin de l’accès aux fichiers. Android va ouvrir la bonne page : active l’autorisation, puis reviens ici.')),
+    h('div', { class: 'row' }, stepButton(t('Autoriser l’accès aux fichiers'), () => api('/api/device/allow', { method: 'POST' }), 'primary'), stepButton(t('Retour'), showStart)));
+}
+
 /* --- Carte SD dans le PC --- */
 
 async function chooseCard() {
   const current = newRun();
   addStep(waiting(t('Chargement…')));
   const drives = await api('/api/drives').catch(() => []);
-  if (!current()) return;
-  const path = h('input', { value: drives[0] ?? '', placeholder: t('Ex. : {example}', { example: 'E:\\roms' }) });
-  const name = h('input', { placeholder: t('Ex. : RG35XX Plus') });
+  if (current()) askFolder(drives, { name: '', os: 'auto', example: 'E:\\roms' });
+}
+
+/** Dossier de jeux et nom de la console : les deux seules choses à savoir quand les fichiers sont ici. */
+function askFolder(drives, from) {
+  const path = h('input', { value: drives[0] ?? '', placeholder: t('Ex. : {example}', { example: from.example }) });
+  const name = h('input', { value: from.name, placeholder: t('Ex. : RG35XX Plus') });
   const shape = shapePicker('', () => guessFor(name.value));
   name.addEventListener('input', shape.refresh);
   const go = () => withFeedback(async () => {
     if (!path.value.trim()) throw new Error(t('Indique le dossier des ROMs sur la carte SD.'));
-    return finishAdding(await addProfile({ name: name.value.trim() || t('Carte SD'), os: 'auto', mode: 'local', localRoot: path.value, shape: shape.value() }));
+    return finishAdding(await addProfile({ name: name.value.trim() || t('Carte SD'), os: from.os, mode: 'local', localRoot: path.value, shape: shape.value() }));
   });
   for (const field of [path, name]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   addStep(
     drives.length > 1 ? h('p', {}, t('Plusieurs dossiers de jeux trouvés : choisis celui de la carte.')) : null,
     drives.length > 1 ? h('div', { class: 'scan-list' }, ...drives.map((d) => h('button', { type: 'button', class: 'pitem', onclick: () => { path.value = d; name.focus(); } }, h('b', {}, d)))) : null,
     drives.length ? null : h('div', { class: 'notice' }, t('Aucune carte avec un dossier de jeux trouvée. Branche la carte, ou indique son dossier.')),
-    h('label', {}, t('Dossier des ROMs sur la carte SD'), path),
+    h('label', {}, onAndroid() ? t('Dossier des ROMs') : t('Dossier des ROMs sur la carte SD'), path),
     h('label', { class: 'big' }, t('Donne-lui un nom'), name),
     h('div', { class: 'field' }, h('span', {}, t('Forme de la console')), shape.node),
     h('div', { class: 'row' }, stepButton(t('Ajouter cette console'), go, 'primary'), stepButton(t('Retour'), showStart)));
-  name.focus();
+  if (!onAndroid()) name.focus();   // le clavier tactile cacherait la moitié de l'écran
 }
 
 /** Enregistre directement une fiche (carte SD, ou console impossible à joindre pour l'instant). */

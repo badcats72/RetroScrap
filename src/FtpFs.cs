@@ -646,6 +646,7 @@ internal sealed class FtpFs(FtpLink link, string root) : IConsoleFs
 
     public string Exec(string command) => throw new UserError("Cette action n'est disponible qu'en connexion SSH.");
     public (long Free, long Total)? Space(string rel = "") => null;
+    public long? Size(string rel, CancellationToken cancel) => null;   // il faudrait demander chaque dossier l'un après l'autre
     public Battery? Battery() => null;
 
     public void Dispose()

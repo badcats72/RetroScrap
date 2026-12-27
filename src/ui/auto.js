@@ -4,11 +4,11 @@
 
 const COCOON_MEDIA = [
   { id: 'icon', icon: 'thumbnail', label: 'Icône' },
-  { id: 'banner', icon: 'fanart', label: 'Bannière' },
   { id: 'logo', icon: 'marquee', label: 'Logo' },
   { id: 'image', icon: 'image', label: 'Capture' },
+  { id: 'banner', icon: 'fanart', label: 'Bannière' },
 ];
-const autoMedia = () => (isCocoon() ? COCOON_MEDIA : AUTO_MEDIA);
+const autoMedia = () => (isCocoon() ? COCOON_MEDIA : AUTO_MEDIA.filter((m) => m.id !== 'video' || !onAndroid()));   // pas de FFmpeg sur Android
 const autoOn = (id) => AUTO.media[id] && autoMedia().some((m) => m.id === id);
 
 const AUTO_MEDIA = [
@@ -33,12 +33,15 @@ const AUTO = {
   poll: null,
   tab: 'all',
   media: { image: true, logo: true, video: false, desc: true, icon: true, banner: true },
+  iconStyle: 'artwork',   // Cocoon : le type d'image préféré vaut pour l'icône, l'image principale là-bas
   fallback: true,
   systems: new Set(),
   seen: true,             // le bilan a été vu : la pastille peut disparaître
 };
 try { Object.assign(AUTO.media, JSON.parse(localStorage.getItem('autoMedia') ?? '{}')); } catch { /* stockage indisponible */ }
 try { AUTO.fallback = localStorage.getItem('autoFallback') !== 'no'; } catch { /* stockage indisponible */ }
+try { AUTO.iconStyle = localStorage.getItem('iconStyle') ?? AUTO.iconStyle; } catch { /* stockage indisponible */ }
+if (!IMAGE_STYLES.some((s) => s.id === AUTO.iconStyle)) AUTO.iconStyle = 'artwork';
 
 const autoActive = () => ['list', 'run', 'info'].includes(AUTO.state?.phase);
 
@@ -73,19 +76,32 @@ function renderAutoForm() {
     renderAutoForm();
   }, statusIcon(m.icon, true), h('span', {}, t(m.label)), m.note ? h('small', {}, t(m.note)) : null)));
 
-  $('autoStyleBox').hidden = !AUTO.media.image || isCocoon();   // Cocoon : la case est réservée aux captures
+  const cocoon = isCocoon();
+  $('autoStyleBox').hidden = !(cocoon ? AUTO.media.icon : AUTO.media.image);
+  $('autoStyleTitle').textContent = cocoon ? t('Quel type d’image préfères-tu pour l’icône ?') : t('Quel type d\'image préfères-tu ?');
   $('autoStyles').replaceChildren(...IMAGE_STYLES.map((s) => {
     const art = h('span', { class: 'art' });
     art.innerHTML = `<svg viewBox="0 0 64 48" aria-hidden="true">${STYLE_ART[s.id]}</svg>`;
-    return toggle(S.style === s.id, 'style-card', () => { setImageStyle(s.id); renderAutoForm(); renderCandidates(); },
+    return toggle((cocoon ? AUTO.iconStyle : S.style) === s.id, 'style-card', () => {
+      if (cocoon) { AUTO.iconStyle = s.id; try { localStorage.setItem('iconStyle', s.id); } catch { /* stockage indisponible */ } }
+      else { setImageStyle(s.id); renderCandidates(); }
+      renderAutoForm();
+    },
       art, h('b', {}, t(s.label)), h('small', {}, t(s.hint)));
   }));
 
-  const systems = S.systems.filter((s) => s.count > 0 && (systemVisible(s) || s === S.system));
-  $('autoSystems').replaceChildren(...systems.map((s) => toggle(AUTO.systems.has(s.id), 'sys-chip', () => {
-    if (AUTO.systems.has(s.id)) AUTO.systems.delete(s.id); else AUTO.systems.add(s.id);
-    renderAutoForm();
-  }, h('img', { src: '/sys/' + encodeURIComponent(s.id.toLowerCase()), alt: '' }), SYSTEM_NAMES[s.id.toLowerCase()] ?? s.name, h('small', {}, String(s.count)))));
+  const systems = autoSystems();
+  const chips = systems.map((s) => {
+    const chip = toggle(AUTO.systems.has(s.id), 'sys-chip', () => {
+      if (AUTO.systems.has(s.id)) AUTO.systems.delete(s.id); else AUTO.systems.add(s.id);
+      renderAutoForm();
+    }, h('img', { src: logoUrl(s.id), alt: '' }), h('span', {}, shortName(s)), h('small', {}, String(s.count)));
+    chip.title = SYSTEM_NAMES[s.id.toLowerCase()] ?? s.name;
+    return chip;
+  });
+  $('autoSystems').replaceChildren(...chips);
+  $('autoAll').textContent = systems.every((s) => AUTO.systems.has(s.id)) ? t('Tout décocher') : t('Tout cocher');
+  $('autoAll').hidden = systems.length < 2;
 
   renderFfmpeg();
   const nothing = !autoMedia().some((m) => AUTO.media[m.id]) || !AUTO.systems.size;
@@ -94,6 +110,9 @@ function renderAutoForm() {
   $('autoSummary').textContent = nothing ? t('Choisis au moins un élément et un système.')
     : t('{games} jeu(x) à vérifier dans {systems} système(s)', { games, systems: AUTO.systems.size });
 }
+
+/** Ce que l'on peut cocher : les systèmes affichés qui ont des jeux, et celui que l'on regarde. */
+const autoSystems = () => S.systems.filter((s) => s.count > 0 && (systemVisible(s) || s === S.system));
 
 async function startAuto() {
   AUTO.fallback = $('autoFallback').checked;
@@ -106,7 +125,7 @@ async function startAuto() {
     const state = await api('/api/auto/start', {
       json: {
         profile: S.profileId, systems: [...AUTO.systems], ...Object.fromEntries(Object.keys(AUTO.media).map((id) => [id, !!autoOn(id)])),
-        style: isCocoon() ? 'screenshot' : S.style, fallback: !isCocoon() && AUTO.fallback,
+        style: isCocoon() ? 'screenshot' : S.style, fallback: !isCocoon() && AUTO.fallback, iconStyle: AUTO.iconStyle, iconFallback: AUTO.fallback,
       },
     });
     AUTO.since = 0;
@@ -273,15 +292,15 @@ $('autoStop').addEventListener('click', async () => {
 });
 $('autoReload').addEventListener('click', () => withFeedback(async () => (await api('/api/reload/' + S.profileId, {})).message));
 $('autoAll').addEventListener('click', () => {
-  AUTO.systems = new Set(S.systems.filter((s) => s.count > 0 && systemVisible(s)).map((s) => s.id));
+  const all = autoSystems().map((s) => s.id);
+  AUTO.systems = new Set(all.every((id) => AUTO.systems.has(id)) ? [] : all);
   renderAutoForm();
 });
-$('autoOnly').addEventListener('click', () => { AUTO.systems = new Set([S.system.id]); renderAutoForm(); });
 $('autoAddKey').addEventListener('click', () => {
   $('autoDialog').close();
   $('openSettings').click();
   showTab('sources');
-  $('sgdbKey').focus();
+  if (!onAndroid()) $('sgdbKey').focus();
 });
 window.addEventListener('beforeunload', (e) => { if (autoActive()) e.preventDefault(); });
 

@@ -4,11 +4,12 @@ RetroScrap builds on the work of others. These parts are not covered by RetroScr
 
 ## Included in RetroScrap
 
-- **System icons** (`src/ui/systems/`): from the theme [es-theme-xmb-fcamod](https://github.com/jovemlcxx/es-theme-xmb-fcamod) by jovemlcxx, resized to 64 px. Licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): they may not be used commercially, and modified versions must keep the same license.
+- **System icons** (`src/ui/systems/`): from the theme [es-theme-xmb-fcamod](https://github.com/jovemlcxx/es-theme-xmb-fcamod) by jovemlcxx, resized to 256 px, sharpened and converted to WebP. Licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): they may not be used commercially, and modified versions must keep the same license.
 - **[SSH.NET](https://github.com/sshnet/SSH.NET)**: MIT License.
 - **[BouncyCastle.Cryptography](https://github.com/bcgit/bc-csharp)** (used by SSH.NET): MIT License.
-- **[.NET runtime](https://github.com/dotnet/runtime)**, bundled in the self-contained `RetroScrap.exe`: MIT License.
-- **Microsoft Edge WebView2 SDK** (`Microsoft.Web.WebView2`), license below.
+- **[.NET runtime](https://github.com/dotnet/runtime)** and **[ASP.NET Core](https://github.com/dotnet/aspnetcore)**, bundled in `RetroScrap.exe` and `RetroScrap.apk`: MIT License.
+- **[.NET for Android](https://github.com/dotnet/android)**, only in `RetroScrap.apk`: MIT License.
+- **Microsoft Edge WebView2 SDK** (`Microsoft.Web.WebView2`), only in `RetroScrap.exe`, license below.
 
 ## Not included
 

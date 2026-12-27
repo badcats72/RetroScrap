@@ -58,7 +58,7 @@ public static class AppPaths
         Directory.CreateDirectory(Path.Combine(Override ?? Environment.GetFolderPath(f), "RetroScrap")).FullName;
 }
 
-/// <summary>Paramètres persistés ; les secrets sont chiffrés avec DPAPI (liés au compte Windows).</summary>
+/// <summary>Paramètres persistés ; les secrets sont chiffrés, et lisibles seulement sur cet appareil.</summary>
 public sealed class SettingsStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
@@ -101,12 +101,12 @@ public sealed class SettingsStore
 
     public static string Protect(string value) => value.Length == 0
         ? ""
-        : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+        : Convert.ToBase64String(Platform.Encrypt(Encoding.UTF8.GetBytes(value)));
 
     public static string Unprotect(string value)
     {
         if (value.Length == 0) return "";
-        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(value), null, DataProtectionScope.CurrentUser)); }
+        try { return Encoding.UTF8.GetString(Platform.Decrypt(Convert.FromBase64String(value))); }
         catch (Exception e) when (e is CryptographicException or FormatException) { return ""; }
     }
 }

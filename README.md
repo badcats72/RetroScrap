@@ -2,7 +2,7 @@
   <img src="src/ui/logo.png" alt="RetroScrap" width="280">
 </p>
 
-<h3 align="center">Manage your retro handheld from your Windows PC.</h3>
+<h3 align="center">Manage your retro handheld from your Windows PC or your Android device.</h3>
 
 <p align="center">
   Games, saves, files, pictures, videos and descriptions: everything in one window,<br>
@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#-quick-start">Quick start</a> ·
+  <a href="#-android-app">Android app</a> ·
   <a href="#-how-do-i">How do I…?</a> ·
   <a href="#-something-went-wrong">Troubleshooting</a>
 </p>
@@ -18,11 +19,18 @@
 ![RetroScrap](docs/screenshots/en/main.png)
 
 <p align="center">
-  <a href="https://github.com/badcats72/RetroScrap/releases/latest"><b>⬇️ Download RetroScrap.exe</b></a><br>
+  <a href="https://github.com/badcats72/RetroScrap/releases/latest"><b>⬇️ Download for Windows (RetroScrap.exe)</b></a><br>
   <sub>Windows 10 / 11 (64-bit) · portable, nothing to install</sub>
 </p>
 
-> 🎉 **Version 1.3 is here:** RetroScrap now helps you find out why a game crashes. Tested on real consoles with Knulli and ROCKNIX; the other systems follow their official documentation. Feedback is welcome!
+<p align="center">
+  <a href="https://github.com/badcats72/RetroScrap/releases/download/android-v1.0.0/RetroScrap.apk"><b>⬇️ Download for Android (RetroScrap.apk)</b></a><br>
+  <sub>Android 11 or later (64-bit) · phones, tablets and Android handhelds</sub>
+</p>
+
+> 🎉 **RetroScrap is now on Android too.** Use it on your phone, or directly on an Android handheld such as the AYN Thor, with both of its screens. [See what it can do](#-android-app).
+>
+> Tested on real consoles with Knulli and ROCKNIX, and on an AYN Thor; the other systems follow their official documentation. Feedback is welcome!
 
 ---
 
@@ -52,6 +60,8 @@ No account is needed to get started, and nothing is installed on your console.
 
 ## ✅ What you need
 
+*For the Windows version. For the Android one, see [Android app](#-android-app).*
+
 | | |
 |---|---|
 | 💻 **A Windows 10 or 11 PC (64-bit)** | RetroScrap is a single program: nothing to install. |
@@ -76,7 +86,67 @@ That's it! A game wasn't found, or you'd like another picture? Click the game, t
 
 ---
 
+## 📱 Android app
+
+The same RetroScrap, made for touch screens and for the buttons of a handheld.
+
+<p align="center">
+  <img src="docs/screenshots/en/android-phone.png" alt="RetroScrap on a phone: game list, game page and Auto scrape" width="820">
+</p>
+
+### What you can do with it
+
+- 🎮 **Manage the games on the device itself**, in its memory or on its SD card. RetroScrap adds pictures for the **Cocoon** launcher, or for any launcher that reads a `gamelist.xml` file in each system's folder.
+- 📶 **Manage another handheld over Wi-Fi**, without a PC: the same systems as on Windows (Knulli, Batocera, ROCKNIX…). It can also be an Android handheld that runs an *FTP server* app.
+- ✨ **Everything you do on Windows:** pictures, logos, descriptions, Auto scrape, saves, files, renaming, hiding, deleting and crash checks. See [what's different](#what-is-different-from-the-windows-version).
+
+### Install it
+
+1. On your Android device, **[download `RetroScrap.apk`](https://github.com/badcats72/RetroScrap/releases/download/android-v1.0.0/RetroScrap.apk)** and open it.
+2. Android asks you to **allow your browser to install apps**: that's normal for an app that doesn't come from the Play Store. Accept, then tap **Install**. If Play Protect says it doesn't know the app, choose to install it anyway.
+3. Open RetroScrap. A short introduction helps you choose the language, the colors and the buttons, then asks **where your games are**:
+   - **Manage the games on this device:** Android opens a page where you allow RetroScrap to access your files. RetroScrap then finds your games folder.
+   - **Find the console on the network automatically:** for another handheld on the same Wi-Fi. See [how to connect over Wi-Fi](#connect-my-console-over-wi-fi).
+
+### Two screens
+
+On a handheld with two screens, the bottom one shows your games and the top one shows the selected game in full size. Are they the wrong way round? Tap **⇅** on the top screen, or use **Settings → Appearance → Swap the two screens**.
+
+<p align="center">
+  <img src="docs/screenshots/en/android-thor.png" alt="RetroScrap on a dual-screen handheld: the game at the top, the list at the bottom" width="560">
+</p>
+
+### With the buttons
+
+| Button | What it does |
+|---|---|
+| **D-pad / stick** | Move around |
+| **A** / **B** | Open / go back |
+| **L1** / **R1** | Previous or next tab. On a game: previous or next game |
+| **X** / **Y** | Menu / search |
+| **Start** | Save |
+
+You prefer A and B, or X and Y, the other way round? Change them in **Settings → Appearance**.
+
+### What is different from the Windows version
+
+- **Videos:** you can watch or remove the video of a game, but not add one. Use the Windows version for that.
+- **Cocoon:** RetroScrap handles its pictures (icon, logo, screenshot and banner). Titles, descriptions and hidden games are managed in Cocoon itself.
+- **Archives:** a save inside a `.zip` is read directly, but not in a `.7z` or `.rar`: extract it first.
+- **Folders:** Android lets you pick several files at once, but not a whole folder.
+- **Files you download or export** go to the **Download** folder of the device.
+
+### Update the Android app
+
+RetroScrap tells you when a new version is out. Tap **Update**, then confirm when Android asks. Your consoles and settings are kept.
+
+> ℹ️ The Windows and Android versions have their own version numbers. Both are on the [releases page](https://github.com/badcats72/RetroScrap/releases): `RetroScrap.exe` is for Windows, `RetroScrap.apk` is for Android.
+
+---
+
 ## 📖 How do I…?
+
+*These explanations are written for the Windows version. The Android app works the same way: tap instead of clicking.*
 
 ### Connect my console over Wi-Fi
 
@@ -386,6 +456,20 @@ Only devices with SSH turned on, on the same network as the PC, can be found. Wa
 **“Detect” says the system isn't recognised**
 In **⚙ Settings**, open your console's **Advanced options** and choose the system in the **System** list. If it isn't there, pick **Other** and fill in the ROMs folder.
 
+### Android app
+
+**“App not installed”**
+Your device may be too old (Android 11 or later is needed) or almost full. If you installed RetroScrap from somewhere else before, uninstall it first.
+
+**RetroScrap doesn't find my games**
+It needs permission to access your files: in Android's settings, open **Apps → RetroScrap → Permissions → Files**, and choose **Allow management of all files**. Then add the device again, or type the folder yourself.
+
+**My new pictures don't show in Cocoon**
+Cocoon may keep showing the old ones for a while. Close it completely, then open it again.
+
+**My Android handheld isn't found over Wi-Fi**
+Android has no SSH. Install an *FTP server* app on it (for example *WiFi FTP Server*), start it and keep it open, then search again from the RetroScrap app. The login and password are shown in that app.
+
 ### Videos
 
 **“Videos need FFmpeg”**
@@ -479,8 +563,10 @@ Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed 
 
 ### How it works
 
-- A single Windows program (C#/.NET 10). Its window shows a local web interface (WebView2) that only listens on `127.0.0.1` and is protected by a random token.
-- The console is reached over SSH/SFTP ([SSH.NET](https://github.com/sshnet/SSH.NET)), or as a plain folder when the SD card is in the PC.
+- Two programs in C#/.NET 10 that share almost all their code. Each one shows a local web interface (WebView2 on Windows, Android's WebView on Android) that only listens on `127.0.0.1` and is protected by a random token.
+- `src/*.cs` and `src/ui/` are common to both, `src/Windows/` is only for Windows and `android/` only for Android. What depends on the system goes through a `Platform` class with the same methods on each side. On Android, `android/ui/` adds the layout for small screens, the gamepad and the second screen on top of the common interface.
+- The console is reached over SSH/SFTP ([SSH.NET](https://github.com/sshnet/SSH.NET)), over FTP (`src/FtpFs.cs`), or as a plain folder.
+- Cocoon doesn't read `gamelist.xml`: its pictures are in a `downloaded_media` folder (`src/CocoonMedia.cs`).
 - Adding a console: `src/NetworkScan.cs` looks for devices with SSH on the local network, then `src/ConsoleSetup.cs` recognises the system. The factory logins published by each system are tried once, only on the console you picked. The optional SSH key (ed25519) is created in `%APPDATA%\RetroScrap\ssh`.
 - Transfers (`src/SshTransfer.cs`) reopen a dropped connection by themselves and go on from the last block confirmed by the console.
 - Pictures go to `images/` and videos to `videos/` in each system folder; `gamelist.xml` is updated in place.
@@ -490,9 +576,9 @@ Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed 
 - Online saves (`src/SaveLibrary.cs`, sources in `src/SaveSources.cs`, `src/GameFaqsArchive.cs` and `src/SaveSites.cs`) come from the [2024 copy of the GameFAQs saves](https://archive.org/details/game-faqs-saves-2024-09-05) (descriptions from [an older copy](https://archive.org/details/gamefaqs_savegames)) and other collections on Archive.org, [Zophar's Domain](https://www.zophar.net/savestates.html), [Marc Robledo's saves](https://www.marcrobledo.com/savegames/), and the GitHub collections [MattKimura/Emulator-Saves](https://github.com/MattKimura/Emulator-Saves) and [madmodder123/retropie_saves](https://github.com/madmodder123/retropie_saves). Only the few files needed are read inside the big archives (HTTP ranges, `src/RemoteZip.cs`). Wikidata gives the game's titles in other languages. `src/SaveFormats.cs` reads the formats of the old accessories (GameShark, Action Replay, DexDrive…) and `src/SaveConvert.cs` turns them into the files emulators expect. No save is included in RetroScrap.
 - [GBAtemp](https://gbatemp.net/download/categories/game-saves.88/) asks robots not to download its files, so RetroScrap only links to its pages. `src/gbatemp.tsv` is the list of their titles.
 - Videos are encoded with FFmpeg: H.264, 480 px wide, 30 fps, AAC audio. FFmpeg is not bundled: it is looked for next to the program (`tools\ffmpeg.exe`), in `%LOCALAPPDATA%\RetroScrap\tools` and in the `PATH`, or downloaded on demand from gyan.dev with its SHA-256 checksum verified (`src/Ffmpeg.cs`).
-- Settings are stored in `%APPDATA%\RetroScrap`; passwords and keys are encrypted with Windows DPAPI. Errors are logged to `%LOCALAPPDATA%\RetroScrap\retroscrap.log`.
-- WebView2 is installed on demand with Microsoft's official installer, run only if its Microsoft signature is valid (`src/WebViewRuntime.cs`).
-- Updates (`src/Updater.cs`) come from this repository's GitHub releases. The file's SHA-256 must match the one GitHub publishes. The new program then waits for the old one to close, takes its place in one move and starts it again.
+- Settings are stored in `%APPDATA%\RetroScrap`; passwords and keys are encrypted with Windows DPAPI, or with a key kept in the Android Keystore. Errors are logged to `%LOCALAPPDATA%\RetroScrap\retroscrap.log`.
+- WebView2 is installed on demand with Microsoft's official installer, run only if its Microsoft signature is valid (`src/Windows/WebViewRuntime.cs`).
+- Updates (`src/Updater.cs`) come from this repository's GitHub releases. The file's SHA-256 must match the one GitHub publishes. On Windows, the new program then waits for the old one to close, takes its place in one move and starts it again. On Android, the file goes to the system installer. Windows releases are tagged `v1.2.3` and Android ones `android-v1.2.3`: each app only looks at its own.
 - Interface texts live in `src/ui/i18n.js` and server messages in `src/Tr.Texts.cs` (French text as the key, then English, German, Spanish, Portuguese, Italian).
 
 ### Building
@@ -505,6 +591,14 @@ dotnet publish src -c Release -o publish
 
 This produces a self-contained `publish/RetroScrap.exe` (version set in `src/RetroScrap.csproj`). For videos, see [Set up videos (FFmpeg)](#set-up-videos-ffmpeg); during development, `publish/tools/ffmpeg.exe` is picked up too.
 
+For Android, install the .NET Android workload (`dotnet workload install android`), the Android SDK and a JDK, then:
+
+```powershell
+dotnet publish android -c Release
+```
+
+This produces an `.apk` for arm64 devices, signed with a test key: Android won't install it over the official one, so uninstall that first.
+
 To work on the interface in a browser: `RetroScrap.exe --serve --port 5601 --token test`, then open `http://127.0.0.1:5601/?t=test`. Set `RETROSCRAP_DATA` to a folder to use separate settings. The screenshots on this page are made with the scripts in `docs/tools/`.
 
 </details>
@@ -513,7 +607,7 @@ To work on the interface in a browser: `RetroScrap.exe --serve --port 5601 --tok
 
 ## ⚖️ Legal
 
-RetroScrap is a personal project, not affiliated with or endorsed by SteamGridDB, Valve (Steam), Libretro, GameFAQs, Zophar's Domain, GBAtemp, Marc Robledo, the Wikimedia Foundation, the Internet Archive, or the teams behind Knulli, Batocera, ROCKNIX, AmberELEC, ArkOS, RogueOS or PortMaster. All trademarks belong to their owners.
+RetroScrap is a personal project, not affiliated with or endorsed by SteamGridDB, Valve (Steam), Libretro, GameFAQs, Zophar's Domain, GBAtemp, Marc Robledo, the Wikimedia Foundation, the Internet Archive, AYN, Google (Android), or the teams behind Cocoon, Knulli, Batocera, ROCKNIX, AmberELEC, ArkOS, RogueOS or PortMaster. All trademarks belong to their owners.
 
 Game artwork, videos and descriptions belong to their owners, and shared saves to the players who made them. RetroScrap only fetches them on demand, for your personal use on your own consoles.
 

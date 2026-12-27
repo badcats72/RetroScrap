@@ -21,10 +21,10 @@ public static class Look
     });
 
     public static string Page(AppSettings s) =>
-        Index.Value.Replace("<html lang=\"fr\">", $"<html lang=\"fr\" data-theme=\"{Theme(s)}\" data-accent=\"{Accent(s)}\">");
+        Platform.Page(Index.Value).Replace("<html lang=\"fr\">", $"<html lang=\"fr\" data-theme=\"{Theme(s)}\" data-accent=\"{Accent(s)}\">");
 
     /// <summary>Fond de la fenêtre pendant que la page se charge : le même que celui de la page (--bg).</summary>
-    public static Color Background { get; private set; } = Color.FromArgb(16, 18, 24);
+    public static (byte Red, byte Green, byte Blue) Background { get; private set; } = (16, 18, 24);
 
-    public static void Prepare(AppSettings s) { if (Theme(s) == "light") Background = Color.FromArgb(242, 244, 248); }
+    public static void Prepare(AppSettings s) { if (Theme(s) == "light") Background = (242, 244, 248); }
 }
