@@ -1,10 +1,19 @@
 'use strict';
 
-const ROLES = [
+const GAMELIST_ROLES = [
   { id: 'image', label: t('Image') },
   { id: 'marquee', label: t('Logo') },
   { id: 'video', label: t('Vidéo') },
 ];
+// Cocoon (lanceur Android) : ses propres sortes d'images, pas de vidéo ni de description.
+const COCOON_ROLES = [
+  { id: 'thumbnail', label: t('Icône'), tag: 'icon' },
+  { id: 'fanart', label: t('Bannière'), tag: 'hero' },
+  { id: 'marquee', label: t('Logo'), tag: 'logo' },
+  { id: 'image', label: t('Capture'), tag: 'screenshot' },
+];
+const isCocoon = () => S.systems[0]?.frontend === 'cocoon';
+const roles = () => (isCocoon() ? COCOON_ROLES : GAMELIST_ROLES);
 
 const RATIO_NAMES = [[4 / 3, '4:3'], [3 / 2, '3:2'], [16 / 10, '16:10'], [16 / 9, '16:9']];
 
@@ -178,7 +187,7 @@ function openConsole(id) {
 function needsSetup(p) {
   if (p.mode === 'local') return p.localRoot ? null : t('Indique le dossier de la carte SD dans les Paramètres.');
   if (!p.host) return t('Indique l’adresse IP de cette console dans les Paramètres.');
-  if (!p.hasPassword && !p.keyFile && p.os !== 'auto') return t('Saisis le mot de passe SSH (ou une clé) de cette console dans les Paramètres.');
+  if (p.mode === 'ssh' && !p.hasPassword && !p.keyFile && p.os !== 'auto') return t('Saisis le mot de passe SSH (ou une clé) de cette console dans les Paramètres.');
   return null;
 }
 
@@ -207,7 +216,7 @@ async function loadSystems() {
   const wanted = S.profileId;
   try {
     // Console enregistrée sans avoir pu être jointe : son système est reconnu à la première connexion.
-    if (profile().mode === 'ssh' && profile().os === 'auto') {
+    if (profile().mode !== 'local' && profile().os === 'auto') {
       const { state } = await api(`/api/profiles/${wanted}/detect`, {});
       S.state = state;
     }
@@ -215,7 +224,7 @@ async function loadSystems() {
     if (S.profileId !== wanted) return;   // une autre console a été choisie entre-temps
     S.systems = systems;
     loadSpace();
-    setStatus(profile().mode === 'ssh' ? t('Connecté à {host}', { host: profile().host }) : t('Carte SD : {path}', { path: profile().localRoot }), 'ok');
+    setStatus(profile().mode !== 'local' ? t('Connecté à {host}', { host: profile().host }) : t('Carte SD : {path}', { path: profile().localRoot }), 'ok');
     renderSystems();
     const visible = S.systems.filter(systemVisible);
     const first = visible.find((s) => s.id.toLowerCase() === 'ports') ?? visible[0];
@@ -251,6 +260,8 @@ const SYSTEM_NAMES = {
   wonderswan: 'WonderSwan', wonderswancolor: 'WonderSwan Color', atari2600: 'Atari 2600', atari7800: 'Atari 7800', atarilynx: 'Atari Lynx',
   arcade: 'Arcade', mame: 'MAME', fbneo: 'FinalBurn Neo', cps1: 'CPS-1', cps2: 'CPS-2', cps3: 'CPS-3',
   dos: 'MS-DOS', scummvm: 'ScummVM', amiga: 'Amiga', c64: 'Commodore 64', msx: 'MSX', zxspectrum: 'ZX Spectrum',
+  '3ds': 'Nintendo 3DS', n3ds: 'Nintendo 3DS', wiiu: 'Wii U', switch: 'Nintendo Switch', 'switch 2': 'Nintendo Switch 2',
+  psvita: 'PS Vita', vita: 'PS Vita', ps3: 'PlayStation 3', xbox: 'Xbox', xbox360: 'Xbox 360', x360: 'Xbox 360',
   'pico-8': 'PICO-8', pico8: 'PICO-8', tic80: 'TIC-80', openbor: 'OpenBOR', easyrpg: 'EasyRPG',
 };
 
@@ -338,7 +349,11 @@ const STATUS_ICONS = [
   { id: 'marquee', label: 'Logo', svg: '<path d="M8 2.2l1.7 3.5 3.8.5-2.8 2.7.7 3.8L8 10.9l-3.4 1.8.7-3.8-2.8-2.7 3.8-.5z"/>' },
   { id: 'video', label: 'Vidéo', svg: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M6.8 6.2v3.6l3-1.8z" class="fill"/>' },
   { id: 'desc', label: 'Description', svg: '<path d="M3 4h10M3 7h10M3 10h7M3 13h5"/>' },
+  { id: 'thumbnail', label: 'Icône', svg: '<rect x="3" y="3" width="10" height="10" rx="2.5"/><circle cx="8" cy="8" r="2" class="fill"/>' },
+  { id: 'fanart', label: 'Bannière', svg: '<rect x="1.5" y="4.5" width="13" height="7" rx="1.2"/><path d="M2.5 10.5l3-2.5 2 1.6 2.5-2.3 3.5 3"/>' },
 ];
+/** Ce que la console affiche vraiment pour un jeu. */
+const statusIds = () => (isCocoon() ? ['thumbnail', 'fanart', 'marquee', 'image'] : ['image', 'marquee', 'video', 'desc']);
 
 const iconModels = new Map();
 
@@ -355,7 +370,7 @@ function statusIcon(id, present) {
 }
 
 const statusIcons = (game) => h('span', { class: 'status-icons' },
-  ...STATUS_ICONS.map((icon) => statusIcon(icon.id, icon.id === 'desc' ? !!game.desc?.trim() : !!game.images[icon.id])));
+  ...statusIds().map((id) => statusIcon(id, id === 'desc' ? !!game.desc?.trim() : !!game.images[id])));
 
 const gameRows = new Map();   // ligne affichée de chaque jeu, pour n'en mettre à jour qu'une
 
@@ -501,7 +516,7 @@ function selectGame(game) {
   if (S.game?.path === game.path || !confirmDiscard()) return;
   clearGame();
   S.game = game;
-  S.role = 'image';
+  S.role = roles()[0].id;
   S.kind = 'role';
   $('empty').hidden = true;
   $('game').hidden = false;
@@ -525,6 +540,9 @@ function renderHeader() {
   $('gameFiles').hidden = false;
   $('gameSaves').hidden = false;
   $('gameDiag').hidden = false;
+  $('toggleHidden').hidden = $('infoBox').hidden = isCocoon();
+  $('cocoonNote').hidden = !isCocoon();
+  $('customVideo').closest('label').hidden = isCocoon();
   $('toggleHidden').textContent = S.game.hidden ? t('Réafficher sur la console') : t('Masquer sur la console');
 }
 
@@ -549,11 +567,13 @@ function currentImageUrl(role) {
  */
 function renderSlots() {
   const box = $('slots');
-  if (box.dataset.game !== S.game.path || box.children.length !== ROLES.length) {
+  const list = roles();
+  if (box.dataset.game !== S.game.path || box.children.length !== list.length) {
     box.dataset.game = S.game.path;
-    box.replaceChildren(...ROLES.map(buildSlot));
+    box.classList.toggle('four', list.length === 4);
+    box.replaceChildren(...list.map(buildSlot));
   }
-  ROLES.forEach((role, i) => updateSlot(box.children[i], role));
+  list.forEach((role, i) => updateSlot(box.children[i], role));
 }
 
 function buildSlot(role) {
@@ -562,7 +582,7 @@ function buildSlot(role) {
     onclick: () => selectRole(role.id),
     onkeydown: (e) => { if (e.key === 'Enter') selectRole(role.id); },
   },
-    h('div', { class: 'label' }, role.label, h('code', {}, role.id)),
+    h('div', { class: 'label' }, role.label, h('code', {}, role.tag ?? role.id)),
     h('div', { class: 'frame' }),
     h('span', { class: 'badge', hidden: true }),
     h('button', {
@@ -690,6 +710,7 @@ async function prepareVideo() {
 }
 
 async function uploadVideo(file) {
+  if (isCocoon()) { toast(t('RetroScrap ne gère pas les vidéos de Cocoon.'), true); return; }
   toast(t('Envoi de « {name} »…', { name: file.name }));
   try {
     const { key } = await api('/api/custom-video', { body: file });
@@ -777,7 +798,7 @@ async function runSearch() {
 
 /** Les descriptions ne sont cherchées que si leur bloc est ouvert. */
 function ensureInfo() {
-  if (!S.game || !$('infoBox').open || S.loading > 0 || S.infoFor === S.searchSeq) return;
+  if (!S.game || isCocoon() || !$('infoBox').open || S.loading > 0 || S.infoFor === S.searchSeq) return;
   const query = $('query').value.trim();
   if (!query) return;
   S.infoFor = S.searchSeq;
@@ -847,6 +868,15 @@ function interleave(list, groupOf) {
   return result;
 }
 
+/** Cocoon : icône carrée de préférence, sinon la pochette ; bannière très large de préférence. */
+const isSquare = (c) => c.width > 0 && c.width === c.height;
+function cocoonCandidates(found) {
+  const [best, others] = S.role === 'thumbnail'
+    ? [found.filter((c) => c.kind === 'Grille' && isSquare(c)), found.filter((c) => c.role === 'thumbnail')]
+    : [found.filter((c) => c.kind === 'Hero'), found.filter((c) => c.kind === 'Bannière' || (c.kind === 'Grille' && c.width > c.height))];
+  return [...interleave(best, (c) => c.source), ...interleave(others, (c) => c.source + c.kind)];
+}
+
 /** Propositions de l'onglet ouvert, les plus intéressantes d'abord. */
 function orderedCandidates(all) {
   const custom = all.filter((c) => c.source === 'custom');
@@ -854,6 +884,7 @@ function orderedCandidates(all) {
   if (S.kind === 'all') return [...custom, ...interleave(found, (c) => c.source + c.kind)];
   if (S.kind !== 'role') return [...custom, ...found.filter((c) => c.kind === S.kind)];
   if (S.role === 'video') return all;
+  if (S.role === 'thumbnail' || S.role === 'fanart') return [...custom, ...cocoonCandidates(found)];
   if (S.role !== 'image') return [...custom, ...interleave(found.filter((c) => c.role === S.role), (c) => c.source)];
 
   // Image : le type préféré d'abord, puis les autres images dans le meilleur format disponible (4:3 avant 16:9).
@@ -872,7 +903,7 @@ function renderCandidates() {
   const kinds = [...new Set(all.filter((c) => c.source !== 'custom').map((c) => c.kind))];
   if (S.kind !== 'role' && S.kind !== 'all' && !kinds.includes(S.kind)) S.kind = 'role';
 
-  const tabs = [['role', t('Pour : {role}', { role: ROLES.find((r) => r.id === S.role).label })], ['all', t('Tout')], ...kinds.map((k) => [k, t(k)])];
+  const tabs = [['role', t('Pour : {role}', { role: roles().find((r) => r.id === S.role).label })], ['all', t('Tout')], ...kinds.map((k) => [k, t(k)])];
   $('kinds').replaceChildren(...tabs.map(([id, label]) => h('button', {
     class: S.kind === id ? 'on' : '', type: 'button',
     onclick: () => { S.kind = id; S.limit = PAGE; renderCandidates(); },
@@ -900,7 +931,7 @@ function renderCandidates() {
 }
 
 function candidateCard(candidate, index = 0) {
-  const assigned = ROLES.filter((r) => S.pending[r.id]?.key === candidate.key);
+  const assigned = roles().filter((r) => S.pending[r.id]?.key === candidate.key);
   if (candidate.role === 'video' && S.videoSource?.key === candidate.key) assigned.push({ label: t('Sélectionnée') });
   const preview = candidate.source === 'library'
     ? h('video', { src: candidate.preview + '#t=3', muted: true, preload: 'metadata' })
@@ -969,7 +1000,7 @@ function replaceGame(game) {
   if (index >= 0) S.games[index] = game; else S.games.push(game);
 }
 
-const isIncomplete = (game) => !game.images.image || !game.images.marquee;
+const isIncomplete = (game) => (isCocoon() ? ['thumbnail', 'fanart', 'marquee'] : ['image', 'marquee']).some((id) => !game.images[id]);
 
 /** Prochain jeu affiché à qui il manque une image ou un logo, en repartant du début de la liste si besoin. */
 function nextIncomplete(path) {
@@ -998,7 +1029,7 @@ async function save(thenNext = false) {
     fillInfo();
     toast(profile().mode === 'ssh'
       ? t('Enregistré. Utilise « Recharger la console » pour voir le résultat.')
-      : t('Enregistré sur la carte SD.'));
+      : profile().mode === 'ftp' ? t('Enregistré sur la console.') : t('Enregistré sur la carte SD.'));
     if (next) { selectGame(S.games.find((g) => g.path === next.path)); showSelected(); return; }
     if (thenNext) toast(t('Enregistré. Tous les jeux de la liste ont une image et un logo.'));
     renderHeader();
@@ -1081,7 +1112,7 @@ function applyPreset(os) {
 function updatePasswordHint() {
   const saved = S.state.profiles.find((p) => p.id === editing)?.hasPassword;
   const hint = osPreset($('pOs').value)?.passwordHint;
-  $('pPassword').placeholder = saved ? '●●●●●●●● ' + t('(enregistré)') : hint ? t('Par défaut sur {os} : {hint}', { os: osName($('pOs').value), hint }) : t('Ex. : linux sur Knulli');
+  $('pPassword').placeholder = saved ? '●●●●●●●● ' + t('(enregistré)') : $('pMode').value === 'ftp' ? t('Affiché dans l’application FTP') : hint ? t('Par défaut sur {os} : {hint}', { os: osName($('pOs').value), hint }) : t('Ex. : linux sur Knulli');
 }
 
 /** Connexion à la console pour reconnaître son système ; met le profil à jour. */
@@ -1106,11 +1137,11 @@ async function scanNetwork() {
     const found = await api('/api/scan', {});
     list.replaceChildren(...found.map((f) => h('button', { type: 'button', class: 'pitem', onclick: () => withFeedback(() => useFound(f)) },
       h('b', {}, f.profileName ?? (f.name || t('Appareil sans nom'))),
-      h('span', {}, [f.host + (f.port === 22 ? '' : ':' + f.port), f.profileName ? f.name : '', f.os ? osName(f.os) : '',
+      h('span', {}, [f.host + (f.port === 22 ? '' : ':' + f.port), f.mode === 'ftp' ? 'FTP' : '', f.profileName ? f.name : '', f.os ? osName(f.os) : '',
         f.moved ? t('nouvelle adresse de cette console') : f.profileId ? t('déjà enregistrée') : ''].filter(Boolean).join(' · ')))));
     list.append(h('p', { class: 'muted' }, found.length
-      ? t('Ta console n’est pas dans la liste ? Vérifie que le Wi-Fi et SSH sont activés dans ses réglages, puis relance la recherche.')
-      : t('Aucune console trouvée. Vérifie qu’elle est allumée, sur le même réseau que ce PC, et que SSH est activé dans ses réglages.')));
+      ? t('Ta console n’est pas dans la liste ? Vérifie que le Wi-Fi et SSH sont activés dans ses réglages (sur Android, que son application FTP est ouverte), puis relance la recherche.')
+      : t('Aucune console trouvée. Vérifie qu’elle est allumée, sur le même réseau que ce PC, et que SSH est activé dans ses réglages (sur Android, que son application FTP est ouverte).')));
   } catch (error) {
     list.hidden = true;
     throw error;
@@ -1125,6 +1156,8 @@ async function useFound(found) {
   }
   $('pHost').value = found.host;
   $('pPort').value = found.port;
+  $('pMode').value = found.mode;
+  updateModeFields();
   if (found.os && $('pOs').value === 'auto') {
     $('pOs').value = found.os;
     applyPreset(found.os);
@@ -1160,9 +1193,20 @@ function fillProfile(p) {
 }
 
 function updateModeFields() {
-  const local = $('pMode').value === 'local';
-  $('sshFields').hidden = local;
-  $('localFields').hidden = !local;
+  const mode = $('pMode').value;
+  $('sshFields').hidden = mode === 'local';
+  $('localFields').hidden = mode !== 'local';
+  // Le FTP n'a ni clé, ni moyen de relancer le menu de la console.
+  $('pKeyRow').hidden = $('pReloadRow').hidden = mode === 'ftp';
+}
+
+/** Le port habituel suit le type de connexion, sauf s'il a été changé à la main. */
+function changeMode() {
+  const port = $('pPort');
+  if ($('pMode').value === 'ftp' && Number(port.value) === 22) port.value = FTP_PORTS[0];
+  if ($('pMode').value === 'ssh' && FTP_PORTS.includes(Number(port.value))) port.value = 22;
+  updateModeFields();
+  updatePasswordHint();
 }
 
 /** Enregistre tout l'écran d'un coup, pour qu'aucun champ saisi ne soit perdu. */
@@ -1304,7 +1348,7 @@ $('settings').addEventListener('close', () => {
   if (consolesChanged) loadSystems();
   consolesChanged = false;
 });
-$('pMode').addEventListener('change', updateModeFields);
+$('pMode').addEventListener('change', changeMode);
 $('pName').addEventListener('input', () => editShape?.refresh());
 $('pOs').addEventListener('change', (e) => applyPreset(e.target.value));
 $('pDetect').addEventListener('click', () => withFeedback(detectOs));
@@ -1316,7 +1360,7 @@ $('pNew').addEventListener('click', () => withFeedback(async () => {
 }));
 
 /** Une console encore « à détecter » l'est au moment d'enregistrer ou de tester. */
-const needsDetection = () => $('pOs').value === 'auto' && $('pMode').value === 'ssh' && $('pHost').value.trim();
+const needsDetection = () => $('pOs').value === 'auto' && $('pMode').value !== 'local' && $('pHost').value.trim();
 $('pDelete').addEventListener('click', () => withFeedback(async () => {
   if (!editing || !confirm(t('Supprimer la console « {name} » de RetroScrap ? Rien n’est effacé sur la console.', { name: $('pName').value }))) return null;
   S.state = await api('/api/profiles/' + editing, { method: 'DELETE' });
@@ -1635,7 +1679,7 @@ async function transferFiles(files, label, urlFor, lanes) {
 }
 
 /** Une console supporte bien plusieurs petits fichiers à la fois en Wi-Fi ; une carte SD, non. */
-const uploadLanes = (profileId) => (S.state.profiles.find((p) => p.id === profileId)?.mode === 'ssh' ? 3 : 1);
+const uploadLanes = (profileId) => ({ ssh: 3, ftp: 2 })[S.state.profiles.find((p) => p.id === profileId)?.mode] ?? 1;
 
 async function uploadGames(entries) {
   if (upload) { toast(t('Un envoi est déjà en cours.'), true); return; }
@@ -1751,7 +1795,7 @@ $('delete').addEventListener('click', async () => {
     deleteTarget = { ...target, name: S.game.name, plan };
     $('deleteList').replaceChildren(
       fileLines(plan.files.length > 1 ? t('Fichiers du jeu') : t('Fichier du jeu'), plan.files),
-      fileLines(t('Images et vidéo'), plan.media));
+      fileLines(t('Images et vidéo'), plan.media.map((file) => file.replace(/^cocoon:/, ''))));
     $('deleteFoldersRow').hidden = !plan.folders.length;
     $('deleteFoldersText').textContent = t('Supprimer aussi le dossier du port : {folders}', { folders: plan.folders.join(', ') });
     $('deleteFolders').checked = true;
@@ -2090,7 +2134,7 @@ function renderFfmpeg() {
     const box = $(id);
     if (!s) { box.hidden = true; continue; }
     // Dans le panneau vidéo, l'encart ne sert que s'il manque quelque chose.
-    box.hidden = (inVideo && s.found && !busy) || (id === 'ffmpegAutoBox' && !AUTO.media.video);
+    box.hidden = (inVideo && s.found && !busy) || (id === 'ffmpegAutoBox' && !autoOn('video'));
     const parts = [];
     if (busy) {
       const { step, done, total } = s.install;

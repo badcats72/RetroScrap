@@ -5,7 +5,7 @@ using Renci.SshNet.Common;
 
 namespace RetroScrap;
 
-public sealed record IdentifyIn(string? Host, int Port, string? User, string? Password, string? KeyFile, string? Os, string? Root);
+public sealed record IdentifyIn(string? Host, int Port, string? User, string? Password, string? KeyFile, string? Os, string? Root);   // Port 0 = à trouver
 public sealed record AddConsoleIn(string Id, string? Name, string? Root, bool InstallKey, string? Shape);
 
 /// <summary>
@@ -22,6 +22,9 @@ public sealed class ConsoleSetup(SettingsStore store, FsManager manager)
         ("rocknix", "root", "rocknix"),
         ("darkos", "ark", "ark"),
     ];
+
+    // Applications « serveur FTP » d'Android. La connexion anonyme vient en dernier : souvent, elle ne permet que de lire.
+    private static readonly (string User, string Password)[] FtpFactory = [("android", "android"), ("", "")];
 
     private sealed record Draft(Profile Profile, string Suggested, DateTime Created);
 
@@ -45,15 +48,17 @@ public sealed class ConsoleSetup(SettingsStore store, FsManager manager)
     {
         var host = (input.Host ?? "").Trim();
         if (host.Length == 0) throw new UserError("Indique l'adresse IP de la console.");
-        var profile = new Profile
-        {
-            Host = host, Port = input.Port is > 0 and < 65536 ? input.Port : 22, KeyFile = (input.KeyFile ?? "").Trim().Trim('"'),
-        };
+        var (mode, port, awake) = NetworkScan.Locate(host, input.Port is > 0 and < 65536 ? input.Port : 0).GetAwaiter().GetResult();
+        if (mode is null) throw awake
+            ? new UserError("{0} est bien allumé, mais n'accepte ni SSH ni FTP. Active l'un des deux sur la console (sur Android : ouvre une application « serveur FTP »), puis réessaie.", host) { Code = "unreachable" }
+            : new UserError("Impossible de joindre {0}:{1}. Vérifie que la console est allumée et connectée au Wi-Fi.", host, port) { Code = "unreachable" };
+        var profile = new Profile { Host = host, Port = port, Mode = mode, KeyFile = (input.KeyFile ?? "").Trim().Trim('"') };
+        if (mode == "ftp") return IdentifyFtp(profile, input);
         var output = Login(profile, (input.User ?? "").Trim(), input.Password ?? "", input.Os ?? "");
 
         NetworkScan.Remember(profile.Host, profile.Port, profile.HostFingerprint);
         var known = store.Current.Profiles.FirstOrDefault(p => p.Mode == "ssh" && p.HostFingerprint.Length > 0 && p.HostFingerprint == profile.HostFingerprint);
-        if (known is not null) return new { existing = known.Id };
+        if (known is not null) return new { existing = known.Id, port = profile.Port };
 
         OsPreset preset;
         string root;
@@ -63,17 +68,67 @@ public sealed class ConsoleSetup(SettingsStore store, FsManager manager)
         profile.SshRoot = input.Root is { Length: > 0 } chosen ? chosen.Trim() : root;
         profile.ReloadCommand = preset.Reload;
 
-        // Un ajout abandonné n'est pas gardé en mémoire indéfiniment.
-        foreach (var (key, old) in _drafts) if (DateTime.UtcNow - old.Created > TimeSpan.FromHours(1)) _drafts.TryRemove(key, out _);
         profile.Model = OsPresets.Model(output);
         // « Anbernic RG351P » si la console le dit, sinon le nom de son système.
-        var suggested = OsPresets.IsBranded(profile.Model) ? profile.Model : preset.Id == "other" ? "" : preset.Name;
+        return Keep(profile, preset, OsPresets.IsBranded(profile.Model) ? profile.Model : preset.Id == "other" ? "" : preset.Name, []);
+    }
+
+    /// <summary>Garde la fiche en attendant que l'utilisateur lui donne un nom.</summary>
+    private object Keep(Profile profile, OsPreset preset, string suggested, List<string> roots)
+    {
+        // Un ajout abandonné n'est pas gardé en mémoire indéfiniment.
+        foreach (var (key, old) in _drafts) if (DateTime.UtcNow - old.Created > TimeSpan.FromHours(1)) _drafts.TryRemove(key, out _);
         _drafts[profile.Id] = new Draft(profile, suggested, DateTime.UtcNow);
         return new
         {
-            id = profile.Id, os = preset.Id, osName = preset.Id == "other" ? null : preset.Name, host, user = profile.User, root = profile.SshRoot,
-            name = suggested, model = profile.Model, hasKey = profile.KeyFile.Length > 0,
+            id = profile.Id, mode = profile.Mode, os = preset.Id, osName = preset.Id == "other" ? null : preset.Name, host = profile.Host, user = profile.User, root = profile.SshRoot, roots,
+            name = suggested, model = profile.Model, hasKey = profile.KeyFile.Length > 0 || profile.Mode == "ftp",
         };
+    }
+
+    // --- FTP ---
+
+    private object IdentifyFtp(Profile profile, IdentifyIn input)
+    {
+        profile.KeyFile = "";
+        var known = store.Current.Profiles.FirstOrDefault(p => p.Mode == "ftp" && p.Host == profile.Host && p.Port == profile.Port);
+        if (known is not null) return new { existing = known.Id, port = profile.Port };
+        using var fs = LoginFtp(profile, (input.User ?? "").Trim(), input.Password ?? "");
+        var found = RomFinder.Search(fs);
+        profile.Os = found.Os;
+        profile.SshRoot = input.Root?.Trim() is { Length: > 0 } chosen ? chosen : found.Roots.FirstOrDefault() ?? "";
+        return Keep(profile, OsPresets.Get(found.Os), "", found.Roots);
+    }
+
+    /// <summary>Accès à tout ce que la console partage ; les identifiants acceptés sont mis dans la fiche.</summary>
+    private static FtpFs LoginFtp(Profile profile, string user, string password)
+    {
+        var given = user.Length > 0 || password.Length > 0;
+        foreach (var (name, secret) in given ? [(user, password)] : FtpFactory)
+        {
+            var link = FtpLinks.Get(profile.Host, profile.Port, name, secret);
+            try
+            {
+                link.Return(link.Rent());
+                (profile.User, profile.PasswordEnc) = (name, SettingsStore.Protect(secret));
+                return new FtpFs(link, "");
+            }
+            catch (UserError e) when (e.Code == "login") { FtpLinks.Release(link); }
+            catch { FtpLinks.Release(link); throw; }
+        }
+        throw given
+            ? new UserError("La console a refusé cet identifiant ou ce mot de passe. Vérifie-les, puis réessaie.") { Code = "login" }
+            : new UserError("Cette console demande un identifiant : saisis celui qu'affiche son application FTP.") { Code = "login" };
+    }
+
+    /// <summary>Reconnaît une console FTP déjà enregistrée et trouve son dossier de jeux.</summary>
+    internal RomFinder.Found DescribeFtp(Profile profile)
+    {
+        manager.Forget(profile.Id);
+        using var fs = LoginFtp(profile, profile.User, SettingsStore.Unprotect(profile.PasswordEnc));
+        var found = RomFinder.Search(fs);
+        return found.Roots.Count > 0 ? found
+            : throw new UserError("Connecté, mais aucun dossier de jeux trouvé. Indique-le dans les Paramètres (« Dossier des ROMs sur la console »).") { Code = "unknown-os" };
     }
 
     /// <summary>

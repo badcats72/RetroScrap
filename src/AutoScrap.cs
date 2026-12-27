@@ -3,7 +3,8 @@ using System.Collections.Concurrent;
 namespace RetroScrap;
 
 /// <summary>Demande de scrap automatique. Style : screenshot, title, boxart ou artwork.</summary>
-public sealed record AutoReq(string Profile, List<string> Systems, bool Image, bool Logo, bool Video, bool Desc, string? Style, bool Fallback);
+public sealed record AutoReq(string Profile, List<string> Systems, bool Image, bool Logo, bool Video, bool Desc, string? Style, bool Fallback,
+    bool? Icon = null, bool? Banner = null);
 
 /// <summary>Résultat pour un jeu : ce qui a été ajouté, ce qui reste introuvable, et la fiche à jour.</summary>
 public sealed record AutoResult(int Index, string System, string Game, string Name, List<string> Added, List<string> Missing, string? Thumb, string? Error, GameInfo? Updated);
@@ -213,6 +214,13 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
         if (request.Image) roles.Add("image");
         if (request.Logo) roles.Add("marquee");
         if (request.Video) roles.Add("video");
+        var cocoon = _library.UsesCocoon(request.Profile);
+        if (cocoon)
+        {
+            roles.Remove("video");
+            if (request.Icon == true) roles.Add("thumbnail");
+            if (request.Banner == true) roles.Add("fanart");
+        }
 
         var works = new List<Work>();
         foreach (var system in request.Systems.Distinct())
@@ -230,7 +238,7 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
                 foreach (var game in games)
                 {
                     var wanted = missing[game.Path];
-                    if (request.Desc && game.Desc.Length == 0) wanted.Add("desc");
+                    if (request.Desc && !cocoon && game.Desc.Length == 0) wanted.Add("desc");
                     if (wanted.Count > 0) works.Add(new Work(system, folder, useSteam, game, wanted));
                 }
             }
@@ -455,6 +463,10 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
             stop.ThrowIfCancellationRequested();
             if (work.Wanted.Contains("marquee") && await FindLogo(finder, work, stop) is { } logo) { files.Add(logo.File); thumb ??= logo.Key; }
             stop.ThrowIfCancellationRequested();
+            if (work.Wanted.Contains("thumbnail") && await FindIcon(finder, stop) is { } icon) { files.Add(icon.File); thumb = icon.Key; }
+            stop.ThrowIfCancellationRequested();
+            if (work.Wanted.Contains("fanart") && await FindBanner(finder, stop) is { } banner) { files.Add(banner.File); thumb ??= banner.Key; }
+            stop.ThrowIfCancellationRequested();
             if (work.Wanted.Contains("desc")) (desc, date) = await FindInfo(finder, job);
             stop.ThrowIfCancellationRequested();
             if (work.Wanted.Contains("video"))
@@ -507,6 +519,23 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
             var candidates = (await finder.From(source, kind)).Where(c => c.Role == role);
             if (await FirstUsable("image", candidates, 100, stop) is { } found) return found;
         }
+        return null;
+    }
+
+    /// <summary>Icône de Cocoon : un carré si possible, sinon la pochette.</summary>
+    private async Task<(ConsoleLibrary.MediaFile File, string Key)?> FindIcon(Finder finder, CancellationToken stop)
+    {
+        var grids = await finder.From("sgdb", "Grille");
+        if (await FirstUsable("thumbnail", grids.Where(c => c.Width > 0 && c.Width == c.Height), 200, stop) is { } square) return square;
+        foreach (var (source, kind, role) in Styles["boxart"])
+            if (await FirstUsable("thumbnail", (await finder.From(source, kind)).Where(c => c.Role == role), 100, stop) is { } found) return found;
+        return null;
+    }
+
+    private async Task<(ConsoleLibrary.MediaFile File, string Key)?> FindBanner(Finder finder, CancellationToken stop)
+    {
+        foreach (var (source, kind) in new[] { ("sgdb", "Hero"), ("steam", "Hero"), ("steam", "Bannière") })
+            if (await FirstUsable("fanart", await finder.From(source, kind), 400, stop) is { } found) return found;
         return null;
     }
 

@@ -85,6 +85,7 @@
         <section class="block">
           <h2 class="block-title">Médias <span class="muted">— clique sur une case, puis choisis une proposition plus bas</span></h2>
           <div id="slots" class="slots"></div>
+          <p id="cocoonNote" class="muted" hidden>Cette console utilise Cocoon : ses images sont lues et enregistrées dans le dossier de ce lanceur. Les titres et descriptions se modifient dans Cocoon.</p>
         </section>
 
         <details id="infoBox" class="info block" aria-label="Description et date">
@@ -423,7 +424,7 @@
                   <summary>Options avancées</summary>
                   <div class="form-grid">
                     <label><span>Clé SSH <span class="muted">(facultatif)</span></span><input id="mKey" placeholder="C:\Users\…\.ssh\id_ed25519" autocomplete="off"></label>
-                    <label>Port SSH<input id="mPort" type="number" min="1" max="65535" placeholder="22"></label>
+                    <label>Port<input id="mPort" type="number" min="1" max="65535" placeholder="Trouvé tout seul (22 en SSH, 2221 en FTP…)"></label>
                     <label class="full">Dossier des ROMs sur la console<input id="mRoot" placeholder="Trouvé tout seul (ex. : /userdata/roms)"></label>
                   </div>
                 </details>
@@ -442,6 +443,7 @@
               <label>Connexion
                 <select id="pMode">
                   <option value="ssh">Wi-Fi (SSH)</option>
+                  <option value="ftp">Wi-Fi (FTP, Android)</option>
                   <option value="local">Carte SD branchée au PC</option>
                 </select>
               </label>
@@ -462,12 +464,12 @@
                   <label class="full">Système
                     <div class="row nowrap"><select id="pOs"></select><button type="button" id="pDetect" class="ghost" title="Se connecter à la console pour reconnaître son système">🔍 Détecter</button></div>
                   </label>
-                  <label class="full"><span>Clé SSH <span class="muted">(facultatif)</span></span>
+                  <label class="full" id="pKeyRow"><span>Clé SSH <span class="muted">(facultatif)</span></span>
                     <div class="row nowrap"><input id="pKey" placeholder="C:\Users\…\.ssh\id_ed25519" autocomplete="off"><button type="button" id="pInstallKey" class="ghost" title="Crée une clé et l'installe sur la console, pour s'y connecter sans mot de passe">🔑 Installer automatiquement</button></div>
                   </label>
-                  <label>Port SSH<input id="pPort" type="number" min="1" max="65535"></label>
+                  <label>Port<input id="pPort" type="number" min="1" max="65535"></label>
                   <label>Dossier des ROMs sur la console<input id="pRoot"></label>
-                  <label class="full">Commande de rechargement<input id="pReload"></label>
+                  <label class="full" id="pReloadRow">Commande de rechargement<input id="pReload"></label>
                 </div>
               </details>
             </div>

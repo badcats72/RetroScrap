@@ -3,17 +3,23 @@
 
 const AD = { run: 0, sshHelp: null };
 
-/** Où activer SSH, et ce qu'il faut savoir du mot de passe, d'après la documentation de chaque système. */
+/** Comment ouvrir l'accès à la console, et ce qu'il faut savoir du mot de passe, d'après la documentation de chaque système. */
 const sshHelp = () => [
   ['knulli', 'Knulli', t('Réglages système → Services → SSH. Utilisateur root, mot de passe linux.')],
   ['batocera', 'Batocera', t('SSH est déjà activé. Utilisateur root, mot de passe linux.')],
   ['rocknix', 'ROCKNIX', t('Réglages réseau → activer SSH. Utilisateur root, mot de passe rocknix (affiché dans les réglages système).')],
   ['amberelec', 'AmberELEC', t('SSH est déjà activé. Utilisateur root, mot de passe amberelec (ou 351elec sur les anciennes versions).')],
   ['darkos', 'ArkOS / dArkOS', t('Options → Enable Remote Services. Utilisateur ark, mot de passe ark.')],
+  ['android', 'Android', t('Installe une application « serveur FTP » (WiFi FTP Server, par exemple), démarre-la et laisse-la ouverte. L’identifiant et le mot de passe sont affichés dedans.')],
 ];
 
+// Mêmes ports que NetworkScan.cs : sert seulement à garder une console éteinte, qu'on ne peut pas interroger.
+const FTP_PORTS = [2221, 2121, 3721, 2211, 12345, 21];
+/** « AYN-Thor » → « AYN Thor » : nom annoncé sur le réseau, proposé comme nom de la console. */
+const niceName = (name) => (name ?? '').replace(/[-_]+/g, ' ').trim();
+
 const helpBox = (open = false) => h('details', { class: 'advanced', open },
-  h('summary', {}, t('Où activer SSH sur ma console ?')),
+  h('summary', {}, t('Comment rendre ma console visible ?')),
   h('dl', { class: 'ssh-help' }, ...sshHelp().flatMap(([, name, text]) => [h('dt', {}, name), h('dd', {}, text)])));
 
 const addStep = (...children) => $('addStep').replaceChildren(...children.filter(Boolean));
@@ -65,12 +71,12 @@ function showFound(found) {
   const item = (f, action) => h('button', { type: 'button', class: 'pitem shaped', onclick: action },
     shapeIcon(f.profileId ? shapeOf(S.state.profiles.find((p) => p.id === f.profileId)) : guessFor(f.name)),
     h('b', {}, f.profileName ?? (f.name || t('Appareil sans nom'))),
-    h('span', {}, [f.host + (f.port === 22 ? '' : ':' + f.port), f.os ? osName(f.os) : '',
+    h('span', {}, [f.host + (f.port === 22 ? '' : ':' + f.port), f.mode === 'ftp' ? 'FTP' : '', f.os ? osName(f.os) : '',
       f.moved ? t('nouvelle adresse de cette console') : f.profileId ? t('déjà enregistrée') : ''].filter(Boolean).join(' · ')));
   addStep(
     fresh.length
       ? h('p', {}, t('Clique sur ta console :'))
-      : h('div', { class: 'notice' }, t('Aucune nouvelle console trouvée. Vérifie bien que la console est allumée, qu’elle est connectée au même réseau que ce PC, et que son Wi-Fi et SSH sont activés.')),
+      : h('div', { class: 'notice' }, t('Aucune nouvelle console trouvée. Vérifie bien que la console est allumée, qu’elle est connectée au même réseau que ce PC, et que SSH est activé (ou, sur Android, que son application FTP est ouverte).')),
     fresh.length || saved.length ? h('div', { class: 'scan-list' },
       ...fresh.map((f) => item(f, () => identify(f, found))),
       ...saved.map((f) => item(f, () => openSaved(f)))) : null,
@@ -104,6 +110,7 @@ async function identify(found, list, login = {}) {
     const draft = await api('/api/setup/identify', { json: { host: found.host, port: found.port, os: found.os, ...login } });
     if (!current()) return;
     if (draft.existing) { openSaved(savedAt(found, draft.existing)); return; }
+    draft.name ||= niceName(found.name);
     askName(draft, () => (list ? showFound(list) : showStart()));
   } catch (error) {
     if (!current()) return;
@@ -114,9 +121,10 @@ async function identify(found, list, login = {}) {
 }
 
 function askLogin(found, list, message, login) {
+  const ftp = found.mode === 'ftp';
   const help = sshHelp().find(([os]) => os === found.os);
-  const user = h('input', { value: login.user ?? osPreset(found.os)?.user ?? '', placeholder: t('root (ou ark sur ArkOS)'), autocomplete: 'off' });
-  const password = h('input', { type: 'password', placeholder: found.os === 'rocknix' ? t('Affiché dans les réglages système') : t('Ex. : linux sur Knulli'), autocomplete: 'off' });
+  const user = h('input', { value: login.user ?? osPreset(found.os)?.user ?? '', placeholder: ftp ? t('Affiché dans l’application FTP') : t('root (ou ark sur ArkOS)'), autocomplete: 'off' });
+  const password = h('input', { type: 'password', placeholder: ftp ? t('Affiché dans l’application FTP') : found.os === 'rocknix' ? t('Affiché dans les réglages système') : t('Ex. : linux sur Knulli'), autocomplete: 'off' });
   const go = () => identify(found, list, { user: user.value, password: password.value });
   for (const field of [user, password]) field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   addStep(
@@ -126,7 +134,7 @@ function askLogin(found, list, message, login) {
     h('div', { class: 'form-grid' }, h('label', {}, t('Utilisateur'), user), h('label', {}, t('Mot de passe'), password)),
     h('div', { class: 'row' }, stepButton(t('Continuer'), go, 'primary'), stepButton(t('Retour'), () => (list ? showFound(list) : showStart()))),
     help ? null : helpBox());
-  password.focus();   // utilisateur laissé vide : root puis ark sont essayés
+  (ftp && !user.value ? user : password).focus();   // en SSH, utilisateur laissé vide : root puis ark sont essayés
 }
 
 /** Dernière étape : tout est rempli, il ne manque que le nom. */
@@ -135,7 +143,9 @@ function askName(draft, back) {
   const name = h('input', { value: draft.name, placeholder: t('Ex. : RG35XX Plus') });
   const shape = shapePicker('', () => guessFor(name.value, draft.model));
   name.addEventListener('input', shape.refresh);
-  const root = draft.root ? null : h('input', { placeholder: t('Ex. : {example}', { example: '/roms' }) });
+  // Android : les jeux peuvent être dans la mémoire interne et sur la carte SD.
+  const root = draft.roots?.length > 1 ? h('select', {}, ...draft.roots.map((path) => h('option', { value: path }, path)))
+    : draft.root ? null : h('input', { placeholder: t('Ex. : {example}', { example: draft.mode === 'ftp' ? '/ROMs' : '/roms' }) });
   const key = draft.hasKey ? null : h('input', { type: 'checkbox' });
   const add = h('button', { type: 'button', class: 'primary' }, t('Ajouter cette console'));
   const go = () => withFeedback(async () => {
@@ -209,7 +219,7 @@ async function addProfile(fields) {
 /* --- Saisie manuelle --- */
 
 const manualFields = () => ({
-  host: $('mHost').value.trim(), port: Number($('mPort').value) || 22, user: $('mUser').value.trim(),
+  host: $('mHost').value.trim(), port: Number($('mPort').value) || 0, user: $('mUser').value.trim(),
   password: $('mPassword').value, keyFile: $('mKey').value.trim(), root: $('mRoot').value.trim(),
 });
 
@@ -221,8 +231,11 @@ async function addManually() {
   $('mForce').hidden = true;
   try {
     const draft = await api('/api/setup/identify', { json: fields });
-    if (draft.existing) { openSaved(savedAt(fields, draft.existing)); return ''; }
-    if (!draft.root) { askName({ ...draft, name: $('mName').value }, showStart); return t('Système non reconnu : indique le dossier des jeux.'); }
+    if (draft.existing) { openSaved(savedAt({ ...fields, port: draft.port }, draft.existing)); return ''; }
+    if (!draft.root || (draft.roots?.length > 1 && !fields.root)) {
+      askName({ ...draft, name: $('mName').value }, showStart);
+      return draft.root ? t('Plusieurs dossiers de jeux trouvés : choisis le bon.') : t('Système non reconnu : indique le dossier des jeux.');
+    }
     return finishAdding(await api('/api/setup/add', { json: { id: draft.id, name: $('mName').value || draft.name, installKey: false } }));
   } catch (error) {
     // Console éteinte ou identifiants à retrouver : on peut quand même garder la saisie.
@@ -237,7 +250,8 @@ async function addManually() {
 $('mAdd').addEventListener('click', () => withFeedback(addManually));
 $('mForce').addEventListener('click', () => withFeedback(async () => {
   const { root, password, ...fields } = manualFields();
-  return finishAdding(await addProfile({ ...fields, user: fields.user || 'root', password: password || null, sshRoot: root, name: $('mName').value.trim() || 'Console' }));
+  const mode = FTP_PORTS.includes(fields.port) ? 'ftp' : 'ssh';
+  return finishAdding(await addProfile({ ...fields, mode, user: fields.user || (mode === 'ftp' ? '' : 'root'), password: password || null, sshRoot: root, name: $('mName').value.trim() || 'Console' }));
 }));
 for (const id of ['mName', 'mHost', 'mUser', 'mPassword']) {
   $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('mAdd').click(); } });

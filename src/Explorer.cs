@@ -94,7 +94,7 @@ public sealed partial class FileExplorer(FsManager manager, ConsoleLibrary libra
         foreach (var rel in paths.Select(NonEmpty))
         {
             // Le dossier des ROMs lui-même et les dossiers à la racine de la carte (bios, saves…) restent intouchables.
-            if (rel == roms || !rel.Contains('/'))
+            if (rel == roms || roms.StartsWith(rel + "/", StringComparison.OrdinalIgnoreCase) || !rel.Contains('/'))
                 throw new UserError("« {0} » est un dossier principal de la console : il ne peut pas être supprimé d'ici.", rel);
             var parent = fs.List(RelPath.Dir(rel)).FirstOrDefault(e => e.Name == RelPath.Name(rel));
             if (parent.Name is null) continue;

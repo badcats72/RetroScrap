@@ -55,7 +55,7 @@ public static partial class SaveFiles
         p.StartsWith("._", StringComparison.Ordinal) || p.Equals("__MACOSX", StringComparison.OrdinalIgnoreCase)
         || p.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase) || p.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)
         || p.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase) || p.Equals(".gitkeep", StringComparison.OrdinalIgnoreCase)
-        || p.EndsWith(".rstmp", StringComparison.OrdinalIgnoreCase));
+        || p.EndsWith(".rstmp", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".rsold", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>
@@ -150,7 +150,31 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
 
     // --- Émulateurs : fichiers portant le nom de la ROM ---
 
-    private static List<string> SaveDirs(string roms, string system)
+    /// <summary>Android : dossiers où peuvent se trouver ceux des émulateurs, selon ce que partage l'application FTP.</summary>
+    private static IEnumerable<string> AndroidHomes(string roms) => new[] { "", RelPath.Dir(roms), "storage/emulated/0" }.Distinct();
+
+    /// <summary>RetroArch d'Android : un seul dossier pour tous les systèmes, souvent découpé par émulateur.</summary>
+    private static bool IsCommon(string path) => ("/" + path).Contains("/RetroArch/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// « Tetris.srm » est-il bien à la version de ce système ? Le dossier d'un autre émulateur peut en avoir un du même nom.
+    /// On regarde si les sauvegardes voisines sont, elles aussi, celles de jeux de ce système ; sinon, si un autre système a un jeu du même nom.
+    /// </summary>
+    private static Func<FsEntry, bool> BelongsTo(IConsoleFs fs, string roms, string system, string romDir, string stem, List<FsEntry> entries)
+    {
+        var games = entries.Where(e => RelPath.Dir(e.Name) == romDir && SaveFiles.Split(RelPath.Name(e.Name)) is null)
+            .Select(e => Path.GetFileNameWithoutExtension(RelPath.Name(e.Name))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folders = entries.Where(e => IsCommon(e.Name)).Select(e => (Dir: RelPath.Dir(e.Name), SaveFiles.Split(RelPath.Name(e.Name))?.Stem)).Where(e => e.Stem is not null)
+            .GroupBy(e => e.Dir).ToDictionary(g => g.Key, g => RelPath.Name(g.Key).ToLowerInvariant() is "saves" or "states"   // non découpé
+                || RelPath.Name(g.Key).Equals(system, StringComparison.OrdinalIgnoreCase)
+                || g.Count(e => games.Contains(e.Stem!)) * 2 >= g.Count());
+        var twin = new Lazy<bool>(() => fs.Tree(fs.List(roms).Where(d => d.IsDir && !d.Name.Equals(system, StringComparison.OrdinalIgnoreCase)).Select(d => RelPath.Join(roms, d.Name)).ToList(), 1)
+            .Any(f => SaveFiles.Split(RelPath.Name(f.Name)) is null && Path.GetFileNameWithoutExtension(RelPath.Name(f.Name)).Equals(stem, StringComparison.OrdinalIgnoreCase)));
+        return e => !IsCommon(e.Name) || folders.GetValueOrDefault(RelPath.Dir(e.Name))
+            || (SaveFiles.Of(RelPath.Name(e.Name), stem) is not null && !twin.Value);
+    }
+
+    private static List<string> SaveDirs(string roms, string system, string os)
     {
         var dir = RelPath.Join(roms, system);
         List<string> dirs =
@@ -163,15 +187,21 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
         ];
         if (system.ToLowerInvariant() is "psx" or "ps1" or "playstation")
             dirs.AddRange(["saves/duckstation", dir + "/duckstation/memcards"]);
+        if (os == "android")
+            foreach (var home in AndroidHomes(roms))
+            {
+                dirs.AddRange([RelPath.Join(home, "RetroArch/saves"), RelPath.Join(home, "RetroArch/states")]);
+                if (system.Equals("nds", StringComparison.OrdinalIgnoreCase)) dirs.AddRange([RelPath.Join(home, "DraStic/backup"), RelPath.Join(home, "DraStic/savestates")]);
+            }
         return dirs.Distinct().ToList();
     }
 
     /// <summary>Fichiers à côté de la ROM et dans les dossiers de sauvegardes du système, tous jeux confondus.</summary>
-    private static List<FsEntry> Entries(IConsoleFs fs, string roms, string system, string romDir, string? custom)
+    private static List<FsEntry> Entries(IConsoleFs fs, string roms, string system, string romDir, string? custom, string os)
     {
         var beside = RelPath.Join(roms, system, romDir);
         var entries = fs.List(beside).Where(e => !e.IsDir).Select(e => e with { Name = RelPath.Join(beside, e.Name) }).ToList();
-        var dirs = SaveDirs(roms, system);
+        var dirs = SaveDirs(roms, system, os);
         if (custom is not null) dirs.Add(custom);
         entries.AddRange(fs.Tree(dirs.Distinct().ToList(), 4));
         return entries.Where(e => !SaveFiles.IsJunk(e.Name)).DistinctBy(e => e.Name).ToList();
@@ -183,7 +213,9 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
         if (IsPorts(system)) return [];
         var (fs, roms) = manager.GetSd(profileId);
         var stem = Path.GetFileNameWithoutExtension(RelPath.Name(game));
-        return Entries(fs, roms, system, RelPath.Dir(game), CustomFolder(profileId, system, game)).Select(e => e.Name).Where(n => SaveFiles.Of(RelPath.Name(n), stem) is not null).ToList();
+        var entries = Entries(fs, roms, system, RelPath.Dir(game), CustomFolder(profileId, system, game), store.Profile(profileId).Os);
+        var ours = BelongsTo(fs, roms, system, RelPath.Join(roms, system, RelPath.Dir(game)), stem, entries);
+        return entries.Where(ours).Select(e => e.Name).Where(n => SaveFiles.Of(RelPath.Name(n), stem) is not null).ToList();
     }
 
     /// <summary>Renomme les sauvegardes d'un jeu comme sa ROM ; renvoie le nombre de fichiers renommés.</summary>
@@ -205,7 +237,9 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
     private static void ScanEmulated(SaveScan s, string os)
     {
         var romDir = RelPath.Join(s.Roms, s.System, RelPath.Dir(s.Game));
-        var entries = Entries(s.Fs, s.Roms, s.System, RelPath.Dir(s.Game), s.Custom);
+        var entries = Entries(s.Fs, s.Roms, s.System, RelPath.Dir(s.Game), s.Custom, os);
+        var ours = BelongsTo(s.Fs, s.Roms, s.System, romDir, s.Stem, entries);
+        entries = entries.Where(ours).ToList();
         var parts = entries.Select(e => (File: e, Part: SaveFiles.Split(RelPath.Name(e.Name)))).Where(x => x.Part is not null).ToList();
         var mine = parts.Where(x => x.Part!.Stem == s.Stem).ToList();
 
@@ -222,7 +256,7 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
             });
         }
         if (s.Items.All(i => i.Kind != SaveFiles.Battery))
-            s.Items.AddRange(entries.Where(e => SaveFiles.IsShared(RelPath.Name(e.Name)) && e.Name.Length > 0).Select(e =>
+            s.Items.AddRange(entries.Where(e => SaveFiles.IsShared(RelPath.Name(e.Name)) && e.Name.Length > 0 && !IsCommon(e.Name)).Select(e =>
                 new SaveItem(e.Name, "shared", RelPath.Name(e.Name), RelPath.Dir(e.Name), e.Size, 1, e.Modified) { Content = [e] }));
 
         // Où ranger une sauvegarde importée : là où ce jeu en a déjà une, sinon comme les autres jeux, sinon selon le système.
@@ -232,9 +266,12 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
             return known.Where(x => x.Part!.Stem == s.Stem).OrderByDescending(x => x.File.Modified).Select(x => RelPath.Dir(x.File.Name)).FirstOrDefault()
                 ?? known.GroupBy(x => RelPath.Dir(x.File.Name)).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
         }
+        // Android, aucun jeu de ce système n'a encore de sauvegarde : le dossier de RetroArch, s'il est là.
+        string? Common(string kind) => os != "android" ? null
+            : AndroidHomes(s.Roms).Select(h => RelPath.Join(h, "RetroArch", kind)).FirstOrDefault(s.Fs.Exists);
         var separate = os is "knulli" or "batocera" || (os is not ("rocknix" or "amberelec" or "darkos") && s.Fs.Exists("saves/" + s.System));
-        s.BatteryDir = s.Custom ?? Where(SaveFiles.Battery) ?? (separate ? "saves/" + s.System : romDir);
-        s.StateDir = Where(SaveFiles.State)
+        s.BatteryDir = s.Custom ?? Where(SaveFiles.Battery) ?? Common("saves") ?? (separate ? "saves/" + s.System : romDir);
+        s.StateDir = Where(SaveFiles.State) ?? Common("states")
             ?? (separate ? "saves/" + s.System : os is "rocknix" or "amberelec" ? RelPath.Join(s.Roms, "savestates", s.System) : s.BatteryDir);
         s.BatteryExt = s.Items.Where(i => i.Kind == SaveFiles.Battery).OrderByDescending(i => i.Modified)
                 .Select(i => SaveFiles.Split(i.Name)!.Suffix).FirstOrDefault()
@@ -255,6 +292,9 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
 
     private readonly ConcurrentDictionary<string, string?> _discIds = new();
 
+    [GeneratedRegex("psp|ppsspp", RegexOptions.IgnoreCase)]
+    private static partial Regex PspFolder();
+
     private void ScanPsp(SaveScan s, string profileId)
     {
         var psp = RelPath.Join(s.Roms, s.System);
@@ -264,6 +304,10 @@ public sealed partial class SaveFinder(SettingsStore store, FsManager manager)
             psp + "/PSP", psp + "/ppsspp/PSP", RelPath.Join(s.Roms, "psp/PSP"),     // ROCKNIX, ArkOS
             RelPath.Join(s.Roms, "gamedata/ppsspp/PSP"), psp, ".config/ppsspp/PSP",
         ];
+        // Sur Android, le dossier de PPSSPP est choisi par l'utilisateur, souvent à côté des jeux (« ROMs/SAVE PSP/PSP »).
+        if (store.Profile(profileId).Os == "android")
+            roots = [.. AndroidHomes(s.Roms).Select(h => RelPath.Join(h, "PSP")), .. roots,
+                .. s.Fs.List(s.Roms).Where(d => d.IsDir && PspFolder().IsMatch(d.Name)).Select(d => RelPath.Join(s.Roms, d.Name, "PSP"))];
         roots = roots.Distinct().ToArray();
         var dirs = s.Fs.Tree(roots.Select(r => r + "/SAVEDATA").ToList(), 2).Where(f => !SaveFiles.IsJunk(f.Name))
             .GroupBy(f => RelPath.Dir(f.Name)).Where(g => RelPath.Name(g.Key) != "SAVEDATA").ToList();

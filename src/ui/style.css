@@ -168,6 +168,7 @@ summary { cursor: pointer; user-select: none; }
 .results { background: transparent; border: 0; padding: 0; }
 
 .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.slots.four { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 .slot { position: relative; text-align: left; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; transition: border-color .12s, transform .12s; }
 .slot:hover { border-color: var(--panel-3); }
 .slot.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 6px 20px color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -418,7 +419,8 @@ dialog.viewer .actions span { margin-right: auto; align-self: center; font-size:
 .si-image.on { color: var(--si-image); }
 .si-marquee.on { color: var(--si-marquee); }
 .si-marquee.on svg { fill: currentColor; }
-.si-video.on { color: var(--si-video); }
+.si-video.on, .si-fanart.on { color: var(--si-video); }
+.si-thumbnail.on { color: var(--si-desc); }
 .si-desc.on { color: var(--si-desc); }
 
 /* Systèmes masqués */

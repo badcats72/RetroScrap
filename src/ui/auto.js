@@ -2,6 +2,15 @@
 
 /* --- Scrap automatique : réglages, avancement et bilan --- */
 
+const COCOON_MEDIA = [
+  { id: 'icon', icon: 'thumbnail', label: 'Icône' },
+  { id: 'banner', icon: 'fanart', label: 'Bannière' },
+  { id: 'logo', icon: 'marquee', label: 'Logo' },
+  { id: 'image', icon: 'image', label: 'Capture' },
+];
+const autoMedia = () => (isCocoon() ? COCOON_MEDIA : AUTO_MEDIA);
+const autoOn = (id) => AUTO.media[id] && autoMedia().some((m) => m.id === id);
+
 const AUTO_MEDIA = [
   { id: 'image', icon: 'image', label: 'Image' },
   { id: 'logo', icon: 'marquee', label: 'Logo' },
@@ -23,7 +32,7 @@ const AUTO = {
   results: new Map(),     // « système|jeu » → dernier résultat
   poll: null,
   tab: 'all',
-  media: { image: true, logo: true, video: false, desc: true },
+  media: { image: true, logo: true, video: false, desc: true, icon: true, banner: true },
   fallback: true,
   systems: new Set(),
   seen: true,             // le bilan a été vu : la pastille peut disparaître
@@ -59,12 +68,12 @@ const toggle = (on, className, onclick, ...children) =>
   h('button', { type: 'button', class: className + (on ? ' on' : ''), 'aria-pressed': String(on), onclick }, ...children);
 
 function renderAutoForm() {
-  $('autoMedia').replaceChildren(...AUTO_MEDIA.map((m) => toggle(AUTO.media[m.id], 'pick', () => {
+  $('autoMedia').replaceChildren(...autoMedia().map((m) => toggle(AUTO.media[m.id], 'pick', () => {
     AUTO.media[m.id] = !AUTO.media[m.id];
     renderAutoForm();
   }, statusIcon(m.icon, true), h('span', {}, t(m.label)), m.note ? h('small', {}, t(m.note)) : null)));
 
-  $('autoStyleBox').hidden = !AUTO.media.image;
+  $('autoStyleBox').hidden = !AUTO.media.image || isCocoon();   // Cocoon : la case est réservée aux captures
   $('autoStyles').replaceChildren(...IMAGE_STYLES.map((s) => {
     const art = h('span', { class: 'art' });
     art.innerHTML = `<svg viewBox="0 0 64 48" aria-hidden="true">${STYLE_ART[s.id]}</svg>`;
@@ -79,8 +88,8 @@ function renderAutoForm() {
   }, h('img', { src: '/sys/' + encodeURIComponent(s.id.toLowerCase()), alt: '' }), SYSTEM_NAMES[s.id.toLowerCase()] ?? s.name, h('small', {}, String(s.count)))));
 
   renderFfmpeg();
-  const nothing = !Object.values(AUTO.media).some(Boolean) || !AUTO.systems.size;
-  $('autoStart').disabled = nothing || (AUTO.media.video && ffmpegState?.found === false);
+  const nothing = !autoMedia().some((m) => AUTO.media[m.id]) || !AUTO.systems.size;
+  $('autoStart').disabled = nothing || (autoOn('video') && ffmpegState?.found === false);
   const games = systems.filter((s) => AUTO.systems.has(s.id)).reduce((n, s) => n + s.count, 0);
   $('autoSummary').textContent = nothing ? t('Choisis au moins un élément et un système.')
     : t('{games} jeu(x) à vérifier dans {systems} système(s)', { games, systems: AUTO.systems.size });
@@ -95,7 +104,10 @@ async function startAuto() {
   $('autoStart').disabled = true;
   try {
     const state = await api('/api/auto/start', {
-      json: { profile: S.profileId, systems: [...AUTO.systems], ...AUTO.media, style: S.style, fallback: AUTO.fallback },
+      json: {
+        profile: S.profileId, systems: [...AUTO.systems], ...Object.fromEntries(Object.keys(AUTO.media).map((id) => [id, !!autoOn(id)])),
+        style: isCocoon() ? 'screenshot' : S.style, fallback: !isCocoon() && AUTO.fallback,
+      },
     });
     AUTO.since = 0;
     AUTO.results.clear();

@@ -18,7 +18,7 @@ public sealed class Profile
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
     public string Os { get; set; } = "other";
-    public string Mode { get; set; } = "ssh";          // "ssh" ou "local"
+    public string Mode { get; set; } = "ssh";          // "ssh", "ftp" ou "local"
     public string Host { get; set; } = "";
     public int Port { get; set; } = 22;
     public string User { get; set; } = "root";
@@ -124,6 +124,7 @@ public static class OsPresets
         new("amberelec", "AmberELEC", "/storage/roms", "root", "systemctl restart emustation", "amberelec"),
         new("darkos", "ArkOS / dArkOS", "/roms", "ark", "sudo systemctl restart emulationstation", "ark"),
         new("rogueos", "RogueOS", "/roms", "root", "sudo systemctl restart emulationstation", ""),
+        new("android", "Android", "/ROMs", "", "", ""),   // en FTP : le chemin part du dossier partagé par l'application
         new("other", "Autre", "/roms", "root", "", ""),
     ];
 

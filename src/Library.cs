@@ -6,7 +6,8 @@ using System.Xml.Linq;
 
 namespace RetroScrap;
 
-public sealed record SystemInfo(string Id, string Name, int Count, string? Libretro, bool NameOnly);
+/// <param name="Frontend">« cocoon » si la console range ses images pour ce lanceur ; null : gamelist.xml.</param>
+public sealed record SystemInfo(string Id, string Name, int Count, string? Libretro, bool NameOnly, string? Frontend = null);
 
 public sealed record RenameResult(string Path, int Saves);
 
@@ -113,8 +114,12 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     private static readonly HashSet<string> MediaDirs = new(StringComparer.OrdinalIgnoreCase)
         { "images", "videos", "video", "media", "manuals", "downloaded_images", "downloaded_videos", "snap", "snaps", "boxart", "marquees", "wheel", "wheels", "screenshots", "fanart", "titles" };
 
+    // Dossiers qu'un émulateur (Azahar, Citra…) crée au milieu des jeux.
+    private static readonly HashSet<string> EmulatorDirs = new(StringComparer.OrdinalIgnoreCase)
+        { "nand", "sdmc", "sysdata", "states", "savestates", "shaders", "gpu_drivers", "cheats", "textures", "log", "logs", "config" };
+
     private static readonly HashSet<string> IgnoredExt = new(StringComparer.OrdinalIgnoreCase)
-        { ".xml", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mkv", ".avi", ".pdf", ".cfg", ".conf", ".ini", ".info", ".nfo", ".srm", ".sav", ".auto", ".bak", ".tmp", ".log", ".db", ".json", ".rstmp", ".sh", ".py", ".html", ".keep" };
+        { ".xml", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4", ".mkv", ".avi", ".pdf", ".cfg", ".conf", ".ini", ".info", ".nfo", ".srm", ".sav", ".auto", ".bak", ".tmp", ".log", ".db", ".json", ".rstmp", ".rsold", ".sh", ".py", ".html", ".keep" };
 
     private static readonly HashSet<string> PortExt = new(StringComparer.OrdinalIgnoreCase) { ".sh", ".port", ".squashfs", ".pygame" };
 
@@ -151,6 +156,8 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         // « .md » est une ROM Mega Drive, mais ailleurs c'est un fichier texte (README.md).
         if (ext.Equals(".md", StringComparison.OrdinalIgnoreCase))
             return MegaDriveSystems.Contains(system.Split('/')[0]) && !name.StartsWith("readme", StringComparison.OrdinalIgnoreCase);
+        // Souvent l'installateur d'un émulateur, laissé à côté de ses jeux.
+        if (ext.Equals(".apk", StringComparison.OrdinalIgnoreCase)) return system.StartsWith("android", StringComparison.OrdinalIgnoreCase);
         return ext.Length > 0 && !IgnoredExt.Contains(ext) && !StateExt().IsMatch(ext);
     }
 
@@ -166,9 +173,14 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     // La recherche des scripts peut durer près d'une minute : elle n'est refaite qu'à l'actualisation.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<string>> _portScripts = new();
 
+    // Lanceur de chaque console, revu à l'actualisation.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _cocoon = new();
+    public bool UsesCocoon(string profileId) => _cocoon.GetOrAdd(profileId, _ => CocoonMedia.Used(manager.Get(profileId)));
+
     public List<SystemInfo> Systems(string profileId)
     {
         _portScripts.TryRemove(profileId, out _);
+        _cocoon.TryRemove(profileId, out _);
         var fs = manager.Get(profileId);
 
         // Une seule demande pour tous les systèmes (« gba/jeu.gba »…), au lieu d'une par dossier : la console en a souvent 150.
@@ -176,13 +188,14 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         try { files = fs.FindFiles("", null, 2); }
         catch (UserError) { files = []; }
         if (files.Count == 0) files = ListEachSystem(fs);
+        var frontend = UsesCocoon(profileId) ? "cocoon" : null;
 
         return files.Select(f => f.Split('/', 2)).Where(p => p.Length == 2 && !p[0].StartsWith('.') && !NotSystems.Contains(p[0]))
             .GroupBy(p => p[0], p => p[1])
             .Select(g => (Name: g.Key, Count: g.Count(name => IsGameFile(g.Key, name)),
                 HasList: g.Any(name => name.Equals("gamelist.xml", StringComparison.OrdinalIgnoreCase))))
             .Where(s => s.Count > 0 || s.HasList)
-            .Select(s => new SystemInfo(s.Name, s.Name, s.Count, LibretroSystems.ForFolder(s.Name), IsNameOnly(s.Name)))
+            .Select(s => new SystemInfo(s.Name, s.Name, s.Count, LibretroSystems.ForFolder(s.Name), IsNameOnly(s.Name), frontend))
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -235,6 +248,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
             if (isPorts || scanned.Contains(RelPath.Dir(rel))) continue;   // fichier disparu : entrée périmée
             games.Add(Describe(system, rel, entry));
         }
+        if (UsesCocoon(profileId)) games = games.Select(CocoonMedia.Read(fs, system).Apply).ToList();
         return games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
@@ -247,7 +261,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         {
             if (entry.IsDir)
             {
-                if (!IsPorts(system) && depth < 1 && !entry.Name.StartsWith('.') && !MediaDirs.Contains(entry.Name))
+                if (!IsPorts(system) && depth < 1 && !entry.Name.StartsWith('.') && !MediaDirs.Contains(entry.Name) && !EmulatorDirs.Contains(entry.Name))
                     Walk(fs, system, RelPath.Join(rel, entry.Name), depth + 1, files, scanned);
                 continue;
             }
@@ -324,6 +338,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
     private string? ResolveImage(string profileId, string system, string path)
     {
         path = path.Trim().Replace('\\', '/');
+        if (CocoonMedia.Resolve(path) is { } cocoon) return cocoon;
         if (path.StartsWith('/'))
         {
             var root = store.Profile(profileId).SshRoot.TrimEnd('/') + "/";
@@ -360,11 +375,13 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         // Un logo n'occupe qu'une partie de l'écran : plus large, il alourdit la carte et ralentit le menu pour rien.
         var width = store.Current.MaxImageWidth;
         if (role == "marquee" && width > LogoWidth) width = LogoWidth;
+        if (role == "fanart") width = Math.Max(width, BannerWidth);
         var (data, ext) = role == "video" ? VideoTool.Check(raw) : ImageTool.Prepare(raw, width);
         return new MediaFile(role, data, ext);
     }
 
     private const int LogoWidth = 640;
+    private const int BannerWidth = 1920;   // en fond d'écran, sur toute la largeur
 
     private static string OwnBase(string game, string role)
     {
@@ -378,6 +395,14 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         system = RelPath.Clean(system);
         game = RelPath.Clean(game);
         var values = new Dictionary<string, string>();
+        if (UsesCocoon(profileId))
+        {
+            var wanted = files.Where(CocoonMedia.Accepts).ToList();
+            if (wanted.Count == 0) return values;
+            var media = CocoonMedia.Read(manager.Get(profileId), system);
+            foreach (var file in wanted) values[file.Role] = media.Write(manager.Get(profileId), game, file);
+            return values;
+        }
         foreach (var file in files)
         {
             var value = OwnBase(game, file.Role) + file.Ext;
@@ -396,6 +421,17 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         lock (Gate(profileId, system))
         {
             var fs = manager.Get(profileId);
+            if (UsesCocoon(profileId))
+            {
+                // Les nouvelles images sont déjà à leur place ; il ne reste qu'à retirer celles dont on ne veut plus.
+                foreach (var change in changes.Where(c => c.Media.Values.Any(v => v.Length == 0)))
+                {
+                    var before = CocoonMedia.Read(fs, system);
+                    foreach (var (role, _) in change.Media.Where(m => m.Value.Length == 0)) before.Remove(fs, RelPath.Clean(change.Game), role);
+                }
+                var games = changes.Select(c => RelPath.Clean(c.Game)).ToHashSet();
+                return Games(profileId, system).Where(g => games.Contains(g.Path)).ToList();
+            }
             var list = Gamelist.Load(fs, system);
             var outdated = new List<(string? Old, string Own, string? Keep)>();
             foreach (var change in changes)
@@ -518,10 +554,17 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
         if (!caseOnly && fs.Exists(to)) throw new UserError("Un fichier « {0} » existe déjà.", newFile);
 
         var list = Gamelist.Load(fs, system);
+        var pictures = UsesCocoon(profileId) ? CocoonMedia.Read(fs, system).Moves(game, newGame) : [];
         fs.Move(from, to);
         var moved = new List<(string From, string To)> { (from, to) };
         try
         {
+            foreach (var (a, b) in pictures)
+            {
+                if (!caseOnly && fs.Exists(b)) continue;
+                fs.Move(a, b);
+                moved.Add((a, b));
+            }
             var entry = list.Find(game);
             if (entry is not null)
             {
@@ -634,6 +677,15 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
             }
         }
 
+        if (UsesCocoon(profileId))
+        {
+            // Une autre version du même jeu (« Tetris.zip » à côté de « Tetris.gb ») garderait les mêmes images.
+            var stem = Path.GetFileNameWithoutExtension(game);
+            if (!fs.List(RelPath.Join(system, dir)).Any(e => !e.IsDir && !files.Contains(RelPath.Join(dir, e.Name)) && IsGameFile(system, e.Name)
+                    && Path.GetFileNameWithoutExtension(e.Name).Equals(stem, StringComparison.OrdinalIgnoreCase)))
+                media.AddRange(CocoonMedia.Read(fs, system).Of(game));
+        }
+
         var saves = IsPorts(system) || IsNameOnly(system) ? [] : saveFinder.OwnFiles(profileId, system, game);
         return new DeletePlan(files.Distinct().ToList(), folders, media, saves);
     }
@@ -656,7 +708,7 @@ public sealed partial class ConsoleLibrary(SettingsStore store, FsManager manage
                 list.Save();
             }
         }
-        foreach (var rel in plan.Files.Concat(plan.Media)) fs.Delete(RelPath.Join(system, rel));
+        foreach (var rel in plan.Files.Concat(plan.Media)) fs.Delete(CocoonMedia.Resolve(rel) ?? RelPath.Join(system, rel));
         if (withFolders) foreach (var rel in plan.Folders) fs.DeleteDir(RelPath.Join(system, rel));
         if (withSaves)
         {

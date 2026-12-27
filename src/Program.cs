@@ -500,9 +500,9 @@ internal static class WebApi
             if (profile.Host != input.Host.Trim() && !NetworkScan.SeenAt(input.Host.Trim(), input.Port, profile.HostFingerprint)) profile.HostFingerprint = "";
             profile.Name = input.Name.Trim();
             profile.Os = input.Os;
-            profile.Mode = input.Mode == "local" ? "local" : "ssh";
+            profile.Mode = input.Mode is "local" or "ftp" ? input.Mode : "ssh";
             profile.Host = input.Host.Trim();
-            profile.Port = input.Port is > 0 and < 65536 ? input.Port : 22;
+            profile.Port = input.Port is > 0 and < 65536 ? input.Port : profile.Mode == "ftp" ? 21 : 22;
             profile.User = input.User.Trim();
             profile.SshRoot = input.SshRoot.Trim();
             profile.LocalRoot = input.LocalRoot.Trim();
@@ -529,7 +529,15 @@ internal static class WebApi
         app.MapPost("/api/profiles/{id}/detect", (string id) =>
         {
             var profile = store.Profile(id);
-            if (profile.Mode != "ssh") throw new UserError("La détection automatique se fait en Wi-Fi (SSH).");
+            if (profile.Mode == "local") throw new UserError("La détection automatique se fait en Wi-Fi.");
+            if (profile.Mode == "ftp")
+            {
+                var found = setup.DescribeFtp(profile);
+                (profile.Os, profile.SshRoot, profile.ReloadCommand) = (found.Os, found.Roots[0], "");
+                store.Save();
+                manager.Forget(id);
+                return new { message = Tr.F("Dossier des jeux trouvé : {0}.", found.Roots[0]), state = State() };
+            }
             var output = setup.Describe(profile);
             var (preset, root) = OsPresets.Detect(output, profile.Os);
             profile.Os = preset.Id;

@@ -166,7 +166,6 @@ internal sealed class SftpTransfer(SshLink<SftpClient> link, string console, Act
     private const int Block = 32000;      // tient dans un paquet SSH
     private const int Window = 16;        // blocs en route en même temps
     private const long SyncEvery = 64_000_000;
-    private static readonly TimeSpan Stall = TimeSpan.FromSeconds(15);
 
     private readonly ConcurrentDictionary<string, bool> _dirs = new();
     private readonly ConcurrentDictionary<string, bool> _orphans = new();
@@ -544,27 +543,27 @@ internal sealed class SftpTransfer(SshLink<SftpClient> link, string console, Act
         }
     }
 
-    /// <summary>Attente entre deux essais : de plus en plus longue, jusqu'à la limite de patience du transfert.</summary>
-    private sealed class Retry(Transfer job)
+}
+
+/// <summary>Attente entre deux essais d'un transfert : de plus en plus longue, jusqu'à sa limite de patience.</summary>
+internal sealed class Retry(Transfer job)
+{
+    private int _tries;
+    private bool _counted;
+    private long? _since;
+
+    /// <summary>Silence au-delà duquel la liaison est considérée comme morte ; allongé si la console est très lente.</summary>
+    public TimeSpan Stall => TimeSpan.FromSeconds(15) * Math.Min(1 << Math.Min(_tries, 2), 4);
+
+    public void Reset() { _tries = 0; _counted = false; _since = null; }
+
+    public void Wait(Exception cause)
     {
-        private int _tries;
-        private bool _counted;
-
-        /// <summary>Silence au-delà duquel la liaison est considérée comme morte ; allongé si la console est très lente.</summary>
-        public TimeSpan Stall => SftpTransfer.Stall * Math.Min(1 << Math.Min(_tries, 2), 4);
-
-        public void Reset() { _tries = 0; _counted = false; _since = null; }
-
-        private long? _since;
-
-        public void Wait(Exception cause)
-        {
-            _since ??= Environment.TickCount64 - (long)(job.Idle * 1000);
-            if (!_counted) { job.CountResume(); _counted = true; Log.Info($"Connexion perdue pendant un transfert ({cause.GetType().Name} : {cause.Message}), reprise automatique"); }
-            if (Environment.TickCount64 - _since > job.Patience.TotalMilliseconds)
-                throw new UserError("La connexion avec la console a été perdue. Vérifie qu'elle est allumée et en Wi-Fi, puis réessaie.") { Code = "connection-lost" };
-            var pause = TimeSpan.FromSeconds(Math.Min(_tries++ * 1.5 + 0.3, 5));
-            if (job.Cancel.WaitHandle.WaitOne(pause)) throw new OperationCanceledException(job.Cancel);
-        }
+        _since ??= Environment.TickCount64 - (long)(job.Idle * 1000);
+        if (!_counted) { job.CountResume(); _counted = true; Log.Info($"Connexion perdue pendant un transfert ({cause.GetType().Name} : {cause.Message}), reprise automatique"); }
+        if (Environment.TickCount64 - _since > job.Patience.TotalMilliseconds)
+            throw new UserError("La connexion avec la console a été perdue. Vérifie qu'elle est allumée et en Wi-Fi, puis réessaie.") { Code = "connection-lost" };
+        var pause = TimeSpan.FromSeconds(Math.Min(_tries++ * 1.5 + 0.3, 5));
+        if (job.Cancel.WaitHandle.WaitOne(pause)) throw new OperationCanceledException(job.Cancel);
     }
 }

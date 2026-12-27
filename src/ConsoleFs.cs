@@ -621,6 +621,10 @@ public sealed class FsManager(SettingsStore store)
         }
         var root = profile.SshRoot.TrimEnd('/');
         var cut = root.LastIndexOf('/');
+        // Android : l'application FTP partage tout, jeux d'un côté et sauvegardes de l'autre (RetroArch, PSP…).
+        if (profile is { Mode: "ftp", Os: "android" }) return ("", root.TrimStart('/'));
+        // En FTP, « / » est le dossier partagé par la console, pas la racine de son système.
+        if (profile.Mode == "ftp") return cut < 0 ? ("", "") : (root[..cut], root[(cut + 1)..]);
         // « /roms » (RogueOS) : on ne remonte pas jusqu'à la racine du système Linux.
         return cut <= 0 ? (root, "") : (root[..cut], root[(cut + 1)..]);
     }
@@ -643,6 +647,14 @@ public sealed class FsManager(SettingsStore store)
                 if (!Directory.Exists(profile.LocalRoot))
                     throw new UserError("Carte SD introuvable : {0}", profile.LocalRoot) { Code = "unreachable" };
                 created = new LocalFs(sd ? SdRoot(profile).Root : profile.LocalRoot);
+            }
+            else if (profile.Mode == "ftp")
+            {
+                if (string.IsNullOrWhiteSpace(profile.Host)) throw new UserError("Renseigne l'adresse IP de cette console dans les Paramètres.");
+                var link = FtpLinks.Get(profile.Host, profile.Port, profile.User, SettingsStore.Unprotect(profile.PasswordEnc));
+                created = new FtpFs(link, sd ? SdRoot(profile).Root : profile.SshRoot);
+                try { link.Return(link.Rent()); }   // une console éteinte ou un mauvais mot de passe se voit tout de suite
+                catch { created.Dispose(); throw; }
             }
             else
             {

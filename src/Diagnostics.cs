@@ -340,15 +340,13 @@ public sealed partial class Diagnostics(SettingsStore store, FsManager manager)
             }
             return result;
         }
-        foreach (var dir in c.Fs.List(c.Roms).Where(e => e.IsDir && !IsPorts(e.Name)))
-            foreach (var file in c.Fs.Tree([RelPath.Join(c.Roms, dir.Name)], 3))
-            {
-                var chd = file.Name.EndsWith(".chd", StringComparison.OrdinalIgnoreCase);
-                if (!chd && !(file.Size == 0 && IsGame(c.Roms.Length > 0 ? file.Name[(c.Roms.Length + 1)..] : file.Name))) continue;
-                result.Add((file.Name, file.Size, chd && file.Size > 0 ? c.Fs.ReadPart(file.Name, 0, 64) : []));
-                if (result.Count >= MaxChecked) return result;
-            }
-        return result;
+        // Tous les dossiers d'un coup, et plusieurs fichiers à la fois : en FTP, chaque demande a son temps d'attente.
+        var dirs = c.Fs.List(c.Roms).Where(e => e.IsDir && !IsPorts(e.Name)).Select(e => RelPath.Join(c.Roms, e.Name)).ToList();
+        bool Chd(FsEntry f) => f.Name.EndsWith(".chd", StringComparison.OrdinalIgnoreCase);
+        return c.Fs.Tree(dirs, 3)
+            .Where(f => Chd(f) || (f.Size == 0 && IsGame(c.Roms.Length > 0 ? f.Name[(c.Roms.Length + 1)..] : f.Name))).Take(MaxChecked)
+            .AsParallel().AsOrdered().WithDegreeOfParallelism(4)
+            .Select(f => (f.Name, f.Size, Chd(f) && f.Size > 0 ? c.Fs.ReadPart(f.Name, 0, 64) : [])).ToList();
     }
 
     /// <summary>Un fichier vide n'est un problème que si c'est un jeu : les ports et les systèmes créent beaucoup de témoins vides.</summary>
