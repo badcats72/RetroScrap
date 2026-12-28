@@ -157,7 +157,7 @@ function gameArt(game) {
   const role = artRoles().find((id) => game.images[id]);
   const none = () => h('img', { class: 'sys', src: logoUrl(S.system.id), alt: '' });
   return h('span', { class: 'art' + (role ? ` art-${role}` : ' none') }, !role ? none()
-    : h('img', { loading: 'lazy', decoding: 'async', alt: '', src: thumbUrl(game, role, MOBILE.dual ? 320 : 480), onerror: (e) => { e.target.parentNode.classList.add('none'); e.target.replaceWith(none()); } }));
+    : h('img', { loading: 'lazy', decoding: 'async', alt: '', src: thumbUrl(game, role, MOBILE.dual ? 320 : 480), onerror: (e) => { e.target.parentNode.className = 'art none'; e.target.replaceWith(none()); } }));
 }
 
 const pcRow = gameRow;
@@ -182,6 +182,8 @@ function showList() {
   listButton.title = t('Affichage : {name}', { name: t(label) });
   listButton.setAttribute('aria-label', listButton.title);
   fitTiles();
+  sizeRest();
+  fillRows();
 }
 
 function setList(kind) {
@@ -363,7 +365,7 @@ function goBack() {
   if (dialog?.id === 'intro') return introBack();
   if (dialog?.id === 'files' && FX.selected.size) {
     FX.selected.clear();
-    renderFiles();
+    renderSelection();
     return true;
   }
   if (dialog?.id === 'files' && FX.path && FX.path !== FX.roms) {
@@ -375,7 +377,13 @@ function goBack() {
     return true;
   }
   if (S.game) {
-    if (confirmDiscard()) { clearGame(); markActiveRow(); showSelected(); }
+    const { path } = S.game;
+    if (!confirmDiscard()) return true;
+    clearGame();
+    markActiveRow();
+    // On retrouve la liste au dernier jeu ouvert, même si l'on y est arrivé par « suivant ».
+    for (const scope of ['games:' + S.system.id, 'both']) PAD.memory.set(scope, path);
+    showRow(path);
     return true;
   }
   if (padBack()) return true;
@@ -581,7 +589,13 @@ for (const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
 
 // Outils de Windows : rien à installer ici. Il ne reste que les mises à jour de RetroScrap.
 for (const id of ['webviewBox', 'ffmpegSettingsBox']) $(id).closest('.ffmpeg-settings').hidden = true;
-document.querySelector('[data-pane=tools] .stack > p').hidden = $('openLog').hidden = true;
+document.querySelector('[data-pane=tools] .stack > p').hidden = true;
+{
+  // Android ne montre pas le dossier du journal : il est copié là où on peut le joindre à un message.
+  const log = h('button', { type: 'button', class: 'ghost small', title: t('Enregistre le journal des erreurs dans le dossier Download, à joindre si tu signales un problème'),
+    onclick: () => saveFile('/api/log/file', 'retroscrap-log.txt') }, t('Journal des erreurs'));
+  $('openLog').replaceWith(log);
+}
 document.querySelector('[data-tab=tools]').textContent = t('Mises à jour');
 document.querySelector('.drop-tip').hidden = true;
 $('savesElsewhere').previousSibling.textContent = '';

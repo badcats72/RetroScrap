@@ -196,7 +196,7 @@ public sealed class AutoScraper(ConsoleLibrary library, MediaCache cache, Result
                 job.Phase = "failed";
                 job.Error = e is UserError ? e.Message
                     : ConnectionLost(e) ? Tr.T("La connexion avec la console a été perdue. Vérifie qu'elle est allumée et en Wi-Fi, puis réessaie.")
-                    : Tr.F("Erreur inattendue : {0} — {1}", e.GetType().Name, e.Message);
+                    : WebApi.Friendly(e)?.Message ?? Tr.F("Erreur inattendue : {0} — {1}", e.GetType().Name, e.Message);
             }
         }
         finally { lock (_gate) job.Ended = DateTime.UtcNow; }

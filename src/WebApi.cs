@@ -49,7 +49,7 @@ internal static class WebApi
         && !Harmless.Any(h => request.Path.Value!.StartsWith(h, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Message clair pour les erreurs courantes d'accès à la console (Wi-Fi coupé, fichier absent, droits…).</summary>
-    private static UserError? Friendly(Exception e) => e switch
+    internal static UserError? Friendly(Exception e) => e switch
     {
         Renci.SshNet.Common.SftpPathNotFoundException or FileNotFoundException or DirectoryNotFoundException
             => new UserError("Fichier ou dossier introuvable. Il a peut-être été déplacé : clique sur Actualiser."),
@@ -139,7 +139,7 @@ internal static class WebApi
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(Platform.UserAgent));
 
         var store = new SettingsStore();
-        Look.Prepare(store.Current);
+        Look.Use(store.Current);
         var manager = new FsManager(store);
         var cache = new MediaCache(http);
         var sgdb = new SteamGridClient(http, store, cache);
@@ -177,6 +177,11 @@ internal static class WebApi
                 return;
             }
             Tr.Lang = ctx.Request.Headers["X-Lang"].ToString();
+            // Un fichier venu d'une console ou d'un site ne doit jamais s'exécuter comme une page de l'application.
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            ctx.Response.Headers.ContentSecurityPolicy = ctx.Request.Path.Value is "/" or "/stage"
+                ? "default-src 'self'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                : "sandbox";
             var writes = Writes(ctx.Request);
             if (writes) Interlocked.Increment(ref _writing);
             try
@@ -282,6 +287,8 @@ internal static class WebApi
             return Results.NoContent();
         });
 
+        app.MapGet("/api/log/file", () => Results.Text(File.Exists(Log.FilePath) ? File.ReadAllText(Log.FilePath) : ""));
+
         app.MapPost("/api/settings", (SettingsIn input) =>
         {
             var s = store.Current;
@@ -298,6 +305,7 @@ internal static class WebApi
             store.Current.Theme = input.Theme;
             store.Current.Accent = input.Accent;
             store.Save();
+            Look.Use(store.Current);
             return Results.NoContent();
         });
 

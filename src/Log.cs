@@ -13,6 +13,15 @@ public static class Log
 
     public static void Error(string context, Exception e) => Write("ERREUR", $"{context} : {e}");
 
+    /// <summary>Le journal est souvent joint à un message public : le nom de session, dans les chemins, n'y figure pas.</summary>
+    private static string Discreet(string message)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return home.Length < 4 ? message : message
+            .Replace(home, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase)
+            .Replace(home.Replace('\\', '/'), "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void Write(string level, string message)
     {
         try
@@ -21,7 +30,7 @@ public static class Log
             {
                 var file = new FileInfo(FilePath);
                 if (file.Exists && file.Length > 1_000_000) File.Move(FilePath, FilePath + ".old", true);
-                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {message}{Environment.NewLine}");
+                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{level}] {Discreet(message)}{Environment.NewLine}");
             }
         }
         catch (IOException) { }

@@ -275,7 +275,7 @@ async function openAutoGame(result) {
     await selectSystem(system);
   }
   const game = S.games.find((g) => g.path === result.game);
-  if (game) { selectGame(game); showSelected(); }
+  if (game) { selectGame(game); showRow(game.path); }
 }
 
 /* --- Événements --- */

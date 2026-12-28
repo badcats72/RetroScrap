@@ -131,8 +131,10 @@ summary { cursor: pointer; user-select: none; }
 
 /* --- Colonnes --- */
 .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 245px 320px minmax(0, 1fr); }
+@media (max-width: 1150px) { .layout { grid-template-columns: 218px 280px minmax(0, 1fr); } }
 .col { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .scroll { flex: 1; overflow-y: auto; min-height: 0; padding: 4px 6px 12px; }
+#games .rest { overflow-anchor: none; }   /* sinon, ajouter des lignes au-dessus de ce vide ferait défiler jusqu'en bas */
 .col-title { padding: 14px 16px 6px; }
 
 .item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 10px; margin: 1px 0; }
@@ -143,8 +145,8 @@ summary { cursor: pointer; user-select: none; }
 .item .count { color: var(--muted); font-size: 12px; background: var(--panel-2); border-radius: 10px; padding: 0 7px; min-width: 26px; text-align: center; }
 .item.active .count { background: var(--panel-3); color: var(--text); }
 .item.masked .name { color: var(--muted); font-style: italic; }
-.sys-name { display: flex; flex-direction: column; line-height: 1.25; }
-.sys-name small { margin-left: 0 !important; font-size: 11px !important; }
+.sys-name { line-height: 1.25; white-space: normal !important; }
+.sys-name small { display: block; margin-left: 0 !important; font-size: 11px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .games-head { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
 .games-head input[type=search] { width: 100%; }
@@ -214,6 +216,10 @@ summary { cursor: pointer; user-select: none; }
 #videoPreview { width: 100%; max-width: 520px; max-height: 300px; background: #000; border-radius: 8px; }
 
 .notice { color: var(--bad); font-size: 12.5px; margin-bottom: 3px; }
+.tip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--muted); font-size: 12.5px; margin-bottom: 6px; }
+.tip button { background: none; border: 0; padding: 2px 4px; color: inherit; font-size: inherit; cursor: pointer; }
+.tip button:not(:last-child) { text-decoration: underline; }
+.tip button:hover { color: var(--text); background: none; }
 .matches { display: flex; flex-wrap: wrap; gap: 6px; }
 .matches:empty, #notices:empty, .kinds:empty { display: none; }
 .chip { font-size: 12.5px; padding: 4px 11px; border-radius: 16px; background: transparent; }
@@ -394,7 +400,7 @@ dialog.files[open] { display: flex; }
 .crumbs .sep { color: var(--muted); }
 .files-list { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); outline: none; padding: 4px; }
 .files-list:focus-visible { border-color: var(--panel-3); }
-.frow { display: grid; grid-template-columns: 28px 1fr 90px 130px; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: default; user-select: none; font-size: 13px; }
+.frow { content-visibility: auto; contain-intrinsic-size: auto 30px; display: grid; grid-template-columns: 28px 1fr 90px 130px; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: default; user-select: none; font-size: 13px; }
 .frow:hover { background: var(--panel-2); }
 .frow.selected { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

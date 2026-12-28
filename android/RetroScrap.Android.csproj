@@ -10,7 +10,7 @@
     <AssemblyName>RetroScrap</AssemblyName>
     <ApplicationId>io.github.badcats72.retroscrap</ApplicationId>
     <ApplicationTitle>RetroScrap</ApplicationTitle>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <!-- 1.5.0 → 10500 : Android n’installe par-dessus que ce qui porte un numéro plus grand. -->
     <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse($(Version)).Major), 10000)), $([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse($(Version)).Minor), 100)), $([System.Version]::Parse($(Version)).Build)))))</ApplicationVersion>
@@ -19,7 +19,7 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <Deterministic>true</Deterministic>
-    <PathMap>$(MSBuildProjectDirectory)\..=/_</PathMap>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..'))=/_</PathMap>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- Le serveur web de .NET n'est pas livré pour Android : ses fichiers viennent du paquet pour Linux, seul le code commun à tous les systèmes sert. -->
     <AspNetVersion>10.0.14</AspNetVersion>
@@ -30,6 +30,8 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <RunAOTCompilation>true</RunAOTCompilation>
     <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <!-- Sans lui, le chemin du fichier de débogage (donc du PC de compilation) reste écrit dans l'application. -->
+    <DebugType>none</DebugType>
   </PropertyGroup>
 
   <!-- Tout le code est celui de l'application PC, sauf src/Windows. -->

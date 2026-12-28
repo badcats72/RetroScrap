@@ -13,7 +13,8 @@
   <a href="#-quick-start">Quick start</a> ·
   <a href="#-android-app">Android app</a> ·
   <a href="#-how-do-i">How do I…?</a> ·
-  <a href="#-something-went-wrong">Troubleshooting</a>
+  <a href="#-something-went-wrong">Troubleshooting</a> ·
+  <a href="#-is-it-safe">Is it safe?</a>
 </p>
 
 ![RetroScrap](docs/screenshots/en/main.png)
@@ -24,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/badcats72/RetroScrap/releases/download/android-v1.0.0/RetroScrap.apk"><b>⬇️ Download for Android (RetroScrap.apk)</b></a><br>
+  <a href="https://github.com/badcats72/RetroScrap/releases/download/android-v1.0.1/RetroScrap.apk"><b>⬇️ Download for Android (RetroScrap.apk)</b></a><br>
   <sub>Android 11 or later (64-bit) · phones, tablets and Android handhelds</sub>
 </p>
 
@@ -65,7 +66,7 @@ No account is needed to get started, and nothing is installed on your console.
 | | |
 |---|---|
 | 💻 **A Windows 10 or 11 PC (64-bit)** | RetroScrap is a single program: nothing to install. |
-| 🎮 **A handheld running one of these systems** | Knulli · Batocera · ROCKNIX · AmberELEC · ArkOS / dArkOS · RogueOS |
+| 🎮 **A handheld running one of these systems** | Knulli · Batocera · ROCKNIX · AmberELEC · ArkOS / dArkOS · RogueOS<br>Android handhelds too, with [an FTP app](#connect-an-android-handheld) |
 | 📶 **Wi-Fi** or 💾 **an SD card reader** | Over Wi-Fi, the console and the PC must be on the same network. |
 | 🎬 **FFmpeg**, only for videos | A free tool. RetroScrap installs it for you in one click the first time you make a video. [More details](#set-up-videos-ffmpeg). |
 
@@ -102,7 +103,7 @@ The same RetroScrap, made for touch screens and for the buttons of a handheld.
 
 ### Install it
 
-1. On your Android device, **[download `RetroScrap.apk`](https://github.com/badcats72/RetroScrap/releases/download/android-v1.0.0/RetroScrap.apk)** and open it.
+1. On your Android device, **[download `RetroScrap.apk`](https://github.com/badcats72/RetroScrap/releases/download/android-v1.0.1/RetroScrap.apk)** and open it.
 2. Android asks you to **allow your browser to install apps**: that's normal for an app that doesn't come from the Play Store. Accept, then tap **Install**. If Play Protect says it doesn't know the app, choose to install it anyway.
 3. Open RetroScrap. A short introduction helps you choose the language, the colors and the buttons, then asks **where your games are**:
    - **Manage the games on this device:** Android opens a page where you allow RetroScrap to access your files. RetroScrap then finds your games folder.
@@ -174,9 +175,21 @@ RetroScrap talks to your console with **SSH**, a standard way to reach a Linux d
 
 > 🔒 Your password is encrypted with your Windows account and never leaves your PC.
 
-When RetroScrap opens, it asks which console you want. It only connects to the one you choose.
+When RetroScrap opens, it asks which console you want. It only connects to the one you choose, and remembers the size and place of its window.
 
 Each console has a small icon: *horizontal*, *vertical*, *clamshell*, *dual screen*, *slider* or *other*. RetroScrap guesses it from the console's name or model; you can change it in **⚙ Settings**.
+
+### Connect an Android handheld
+
+The simplest way is to install the [Android app](#-android-app) on the handheld itself. To manage it from your PC instead:
+
+1. On the handheld, install an *FTP server* app (for example *WiFi FTP Server*), start it and keep it open.
+2. In RetroScrap, open **⚙ Settings → Add a console** and click **📡 Find the console on the network automatically**.
+3. If RetroScrap asks for a login and a password, they are shown in the FTP app.
+
+RetroScrap finds the games folder and adds pictures for the **Cocoon** launcher, or for any launcher that reads a `gamelist.xml` file in each system's folder.
+
+> 🔒 FTP isn't encrypted: use it only at home, on your own Wi-Fi, and close the FTP app when you're done.
 
 ### Use the SD card instead of Wi-Fi
 
@@ -414,7 +427,12 @@ You can also look yourself with **⚙ Settings → Tools → Check now**. To sto
 
 ## 🆘 Something went wrong?
 
-Most problems have a simple fix. If yours isn't listed, **⚙ Settings → Tools → Error log** opens the folder of RetroScrap's log file (`retroscrap.log`): attach it when you report a problem.
+Most problems have a simple fix. If yours isn't listed, **[tell me about it here](https://github.com/badcats72/RetroScrap/issues/new/choose)** and attach the error log if you can:
+
+- **Windows:** **⚙ Settings → Tools → Error log** opens its folder. The file is `retroscrap.log`.
+- **Android:** **Settings → Updates → Error log** saves `retroscrap-log.txt` in the **Download** folder.
+
+The log never contains your passwords. It can contain the names of your games and your console's address on your home network.
 
 ### Starting RetroScrap
 
@@ -426,9 +444,6 @@ Some antivirus programs distrust new programs. Allow `RetroScrap.exe` (and `ffmp
 
 **“A Windows component is missing”**
 RetroScrap's window needs **Microsoft Edge WebView2**, a free Microsoft component that a few PCs don't have. Click **Install WebView2**: RetroScrap downloads the official installer, checks that it's signed by Microsoft, and runs it. You can also get it yourself from [Microsoft's page](https://developer.microsoft.com/microsoft-edge/webview2/consumer/), or click **Continue in my browser** (keep the RetroScrap window open while you use it).
-
-**“RetroScrap is already open”**
-Only one RetroScrap window can run at a time. Look for it in the taskbar.
 
 **The update doesn't install**
 Your current version is never touched until the new one is ready, so you can keep using it. Try again, or download [the latest version](https://github.com/badcats72/RetroScrap/releases/latest), close RetroScrap and replace the old file. If RetroScrap says it can't replace itself, its folder is probably protected (*Program Files* for example): move `RetroScrap.exe` to a folder of your own, such as *Documents*.
@@ -468,7 +483,7 @@ It needs permission to access your files: in Android's settings, open **Apps →
 Cocoon may keep showing the old ones for a while. Close it completely, then open it again.
 
 **My Android handheld isn't found over Wi-Fi**
-Android has no SSH. Install an *FTP server* app on it (for example *WiFi FTP Server*), start it and keep it open, then search again from the RetroScrap app. The login and password are shown in that app.
+Android has no SSH: it needs an *FTP server* app, open while you search. See [Connect an Android handheld](#connect-an-android-handheld).
 
 ### Videos
 
@@ -553,6 +568,16 @@ Settings are in `%APPDATA%\RetroScrap`, and the cache, log and FFmpeg in `%LOCAL
 
 **How do I uninstall RetroScrap?**
 Delete `RetroScrap.exe`, then the two folders above. Nothing else was installed on your PC. If you let RetroScrap install an SSH key on a console, you can remove it there too: it's the line ending with `RetroScrap` in `~/.ssh/authorized_keys`.
+
+---
+
+## 🔒 Is it safe?
+
+- **No account, no ads, no tracking.** RetroScrap sends nothing about you or your PC to anyone.
+- **What it sends:** the name of a game, to the websites it searches (Steam, SteamGridDB, Libretro, Wikipedia, Archive.org…). It also asks GitHub for the latest version number, which you can turn off.
+- **Your passwords stay on your device**, encrypted by Windows or Android.
+- **Your files:** RetroScrap asks before deleting anything. It keeps a copy of your game lists the first time it changes them, and of a save every time it replaces one.
+- **The code is public**, on this page. RetroScrap doesn't include any game, BIOS or save.
 
 ---
 

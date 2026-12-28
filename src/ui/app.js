@@ -263,6 +263,16 @@ const SYSTEM_NAMES = {
   '3ds': 'Nintendo 3DS', n3ds: 'Nintendo 3DS', wiiu: 'Wii U', switch: 'Nintendo Switch', 'switch 2': 'Nintendo Switch 2',
   psvita: 'PS Vita', vita: 'PS Vita', ps3: 'PlayStation 3', xbox: 'Xbox', xbox360: 'Xbox 360', x360: 'Xbox 360',
   'pico-8': 'PICO-8', pico8: 'PICO-8', tic80: 'TIC-80', openbor: 'OpenBOR', easyrpg: 'EasyRPG',
+  // Les mêmes sous un autre nom de dossier, et des machines plus rares.
+  switch2: 'Nintendo Switch 2', ds: 'Nintendo DS', dc: 'Dreamcast', sms: 'Master System', gg: 'Game Gear', '32x': 'Mega Drive 32X', megacd: 'Mega-CD', vb: 'Virtual Boy',
+  ps1: 'PlayStation', playstation: 'PlayStation', tg16: 'TurboGrafx-16', tg16cd: 'TurboGrafx-CD', sgfx: 'SuperGrafx', pcfx: 'PC-FX',
+  wswan: 'WonderSwan', wswanc: 'WonderSwan Color', n64dd: 'Nintendo 64DD', satellaview: 'Satellaview', sufami: 'Sufami Turbo',
+  'snes-msu1': 'Super Nintendo (MSU-1)', snesmsu1: 'Super Nintendo (MSU-1)', gameandwatch: 'Game & Watch', gw: 'Game & Watch',
+  atari5200: 'Atari 5200', lynx: 'Atari Lynx', jaguar: 'Atari Jaguar', atarijaguar: 'Atari Jaguar', atarist: 'Atari ST',
+  fba: 'FinalBurn Alpha', mame2003: 'MAME 2003', mame2010: 'MAME 2010', naomi: 'Naomi', naomi2: 'Naomi 2', atomiswave: 'Atomiswave',
+  amiga500: 'Amiga 500', amiga1200: 'Amiga 1200', amigacd32: 'Amiga CD32', amstradcpc: 'Amstrad CPC', cpc: 'Amstrad CPC',
+  msx1: 'MSX', msx2: 'MSX2', zx81: 'ZX81', x68000: 'X68000', vectrex: 'Vectrex', colecovision: 'ColecoVision', coleco: 'ColecoVision',
+  intellivision: 'Intellivision', '3do': '3DO', pc: 'PC (DOS)',
 };
 
 // Noms abrégés, là où la place manque. Les autres : leur nom s'il est court, sinon celui de leur dossier.
@@ -395,6 +405,54 @@ const statusIcons = (game) => h('span', { class: 'status-icons' },
 
 const gameRows = new Map();   // ligne affichée de chaque jeu, pour n'en mettre à jour qu'une
 
+// Un système peut compter des milliers de jeux : leurs lignes ne sont créées qu'à l'approche. Un vide tient la place des suivantes.
+const ROWS = 150;
+const LIST = { games: [], shown: 0, rest: h('div', { class: 'rest' }) };
+
+/** Crée les lignes jusqu'à celle-ci. */
+function showRows(upTo) {
+  const { rest, games } = LIST;
+  const lines = document.createDocumentFragment();
+  for (const game of games.slice(LIST.shown, upTo)) {
+    if (LIST.shown) seen.games.add(game.path);   // pas de fondu en faisant défiler
+    lines.append(gameRow(game));
+  }
+  LIST.shown = Math.min(Math.max(LIST.shown, upTo), games.length);
+  rest.before(lines);
+  sizeRest();
+}
+
+function sizeRest() {
+  const { rest, games, shown } = LIST;
+  rest.hidden = shown >= games.length;
+  if (rest.hidden || !rest.isConnected) return;
+  const height = rest.getBoundingClientRect().top - rest.parentNode.firstElementChild.getBoundingClientRect().top;
+  rest.style.height = `${Math.round((height / shown) * (games.length - shown))}px`;
+}
+
+/** Garde toujours un écran de lignes d'avance. */
+function fillRows() {
+  const { rest, games } = LIST;
+  const box = $('games').getBoundingClientRect();
+  while (box.height && rest.isConnected && !rest.hidden) {
+    const { top, height } = rest.getBoundingClientRect();
+    const missing = box.bottom + box.height - top;
+    if (missing <= 0) return;
+    showRows(LIST.shown + Math.max(ROWS, Math.ceil((missing / Math.max(1, height)) * (games.length - LIST.shown))));
+  }
+}
+$('games').addEventListener('scroll', fillRows, { passive: true });
+new ResizeObserver(() => { sizeRest(); fillRows(); }).observe($('games'));
+
+/** Amène ce jeu dans la partie visible de la liste. */
+function showRow(path) {
+  if (!gameRows.has(path)) {
+    const at = LIST.games.findIndex((g) => g.path === path);
+    if (at >= 0) showRows(at + ROWS);
+  }
+  gameRows.get(path)?.scrollIntoView({ block: 'nearest' });
+}
+
 function gameRow(game) {
   const row = h('button', {
     class: 'item' + (S.game && game.path === S.game.path ? ' active' : '') + (game.hidden ? ' masked' : '') + appear('games', game.path),
@@ -409,6 +467,8 @@ function gameRow(game) {
 }
 
 function refreshRow(game) {
+  const at = LIST.games.findIndex((g) => g.path === game.path);
+  if (at >= 0) LIST.games[at] = game;
   const old = gameRows.get(game.path);
   if (old?.isConnected) old.replaceWith(gameRow(game));
 }
@@ -437,8 +497,12 @@ function renderGames() {
   $('hideScripts').hidden = scripts.length === 0;
   $('hideScripts').textContent = t('Masquer les scripts des sous-dossiers ({n})', { n: scripts.length });
 
+  const box = $('games');
+  const before = box.scrollTop > 0 ? LIST.shown : 0;   // liste déjà déroulée : on y garde sa place
   gameRows.clear();
-  $('games').replaceChildren(...visibleGames().map(gameRow));
+  Object.assign(LIST, { games: visibleGames(), shown: 0 });
+  box.replaceChildren(LIST.rest);
+  showRows(Math.max(ROWS, before));
   renderAutoCount();
 }
 
@@ -774,14 +838,24 @@ const MATCHES_SHOWN = 6;
 const sourceRank = (source) => Object.keys(SOURCE_NAMES).indexOf(source);
 const addNotice = (text) => $('notices').append(h('div', { class: 'notice' }, text));
 
+/** Sans clé SteamGridDB, tout marche déjà : une simple astuce, que l'on peut fermer pour de bon. */
+function keyTip() {
+  if (localStorage.getItem('keyTip') === 'off') return;
+  const tip = h('div', { class: 'tip' }, h('span', {}, '💡 ' + t('Avec une clé SteamGridDB (gratuite), RetroScrap trouve beaucoup plus de logos.')),
+    h('button', { type: 'button', onclick: () => { $('openSettings').click(); showTab('sources'); } }, t('Obtenir ma clé gratuite')),
+    h('button', { type: 'button', title: t('Fermer'), 'aria-label': t('Fermer'), onclick: () => { localStorage.setItem('keyTip', 'off'); tip.remove(); } }, '✕'));
+  $('notices').append(tip);
+}
+
 /** Chaque source affiche ses images dès qu'elle répond, sans attendre les autres. */
 async function runSearch() {
   const query = $('query').value.trim();
   if (!query || !S.game) return;
   const seq = ++S.searchSeq;
   const system = $('lrSystem').value;
-  const sources = [...document.querySelectorAll('[data-source]:checked')].map((c) => c.dataset.source)
-    .filter((source) => source !== 'libretro' || system);
+  const checked = [...document.querySelectorAll('[data-source]:checked')].map((c) => c.dataset.source);
+  const withoutKey = checked.includes('sgdb') && !S.state.settings.hasSgdbKey;
+  const sources = checked.filter((source) => source === 'libretro' ? system : source !== 'sgdb' || !withoutKey);
 
   S.matches = [];
   S.selected.clear();
@@ -794,6 +868,7 @@ async function runSearch() {
   seen.cards.clear();
   S.archive = null;
   $('notices').replaceChildren();
+  if (withoutKey) keyTip();
   $('infoSummary').textContent = t('Propositions de description');
   $('infoSuggestions').replaceChildren();
   renderMatches();
@@ -1063,7 +1138,7 @@ async function save(thenNext = false) {
     toast(profile().mode === 'ssh'
       ? t('Enregistré. Utilise « Recharger la console » pour voir le résultat.')
       : profile().mode === 'ftp' ? t('Enregistré sur la console.') : t('Enregistré sur la carte SD.'));
-    if (next) { selectGame(S.games.find((g) => g.path === next.path)); showSelected(); return; }
+    if (next) { selectGame(S.games.find((g) => g.path === next.path)); showRow(next.path); return; }
     if (thenNext) toast(t('Enregistré. Tous les jeux de la liste ont une image et un logo.'));
     renderHeader();
     renderSlots();
@@ -1075,9 +1150,6 @@ async function save(thenNext = false) {
     button.textContent = t('Enregistrer sur la console');
   }
 }
-
-/** Amène le jeu sélectionné dans la partie visible de la liste. */
-const showSelected = () => document.querySelector('#games .item.active')?.scrollIntoView({ block: 'nearest' });
 
 async function rename(newName) {
   try {
@@ -1280,7 +1352,15 @@ $('profile').addEventListener('change', (e) => {
 });
 $('refresh').addEventListener('click', () => { if (confirmDiscard()) { S.pending = {}; loadSystems(); } });
 $('reload').addEventListener('click', () => withFeedback(async () => (await api('/api/reload/' + S.profileId, {})).message));
-$('filter').addEventListener('input', renderGames);
+$('filter').addEventListener('input', () => { $('games').scrollTop = 0; renderGames(); });
+// Flèches haut et bas : d'une ligne à l'autre, dans la liste des systèmes comme dans celle des jeux.
+for (const id of ['systems', 'games']) $(id).addEventListener('keydown', (e) => {
+  const next = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[e.key];
+  const row = next && e.target.closest('.item')?.[next];
+  if (!row?.matches('button')) return;
+  e.preventDefault();
+  row.focus();
+});
 $('missing').addEventListener('change', renderGames);
 $('showHidden').addEventListener('change', renderGames);
 $('hideScripts').addEventListener('click', () => {
@@ -1943,7 +2023,7 @@ function renderCrumbs() {
 
 function renderFiles() {
   const rows = FX.entries.map((entry) => h('div', {
-    class: 'frow' + (FX.selected.has(entry.name) ? ' selected' : ''),
+    class: 'frow',
     onclick: (e) => fxSelect(entry, e),
     ondblclick: () => fxOpen(entry),
   },
@@ -1952,6 +2032,11 @@ function renderFiles() {
     h('span', { class: 'fsize' }, entry.isDir ? '' : fileSize(entry.size)),
     h('span', { class: 'fdate' }, fileDate(entry.modified))));
   $('filesList').replaceChildren(...(rows.length ? rows : [h('div', { class: 'empty-folder muted' }, t('Dossier vide'))]));
+  renderSelection();
+}
+
+function renderSelection() {
+  FX.entries.forEach((entry, i) => $('filesList').children[i]?.classList.toggle('selected', FX.selected.has(entry.name)));
   const dirs = FX.entries.filter((e) => e.isDir).length;
   const total = FX.entries.filter((e) => !e.isDir).reduce((n, e) => n + e.size, 0);
   $('filesInfo').textContent = t('{dirs} dossier(s), {files} fichier(s), {size}', { dirs, files: FX.entries.length - dirs, size: fileSize(total) })
@@ -1976,7 +2061,7 @@ function fxSelect(entry, event) {
     FX.selected = new Set([entry.name]);
     FX.anchor = entry.name;
   }
-  renderFiles();
+  renderSelection();
 }
 
 const fxSelectedEntries = () => FX.entries.filter((e) => FX.selected.has(e.name));
@@ -2137,7 +2222,7 @@ async function fxUpload(files) {
     else if (e.key === 'F2' && selected.length === 1) fxRename(selected[0]);
     else if (e.key === 'Enter' && selected.length === 1) fxOpen(selected[0]);
     else if (e.key === 'Backspace' && FX.path) $('filesUp').click();
-    else if (e.key === 'a' && e.ctrlKey) { FX.selected = new Set(FX.entries.map((x) => x.name)); renderFiles(); }
+    else if (e.key === 'a' && e.ctrlKey) { FX.selected = new Set(FX.entries.map((x) => x.name)); renderSelection(); }
     else return;
     e.preventDefault();
   });

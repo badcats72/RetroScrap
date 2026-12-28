@@ -252,7 +252,7 @@ dialog.settings .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 14px;
 .style-card small, .pick small { align-self: start; }
 
 .files-list { border: 0; background: none; padding: 0; }
-.frow { grid-template-columns: 30px minmax(0, 1fr) auto; min-height: 52px; font-size: 15px; border-radius: 12px; }
+.frow { contain-intrinsic-size: auto 52px; grid-template-columns: 30px minmax(0, 1fr) auto; min-height: 52px; font-size: 15px; border-radius: 12px; }
 .fdate { display: none; }
 .files-actions { flex-wrap: nowrap; overflow-x: auto; }
 .files-actions > * { flex: none; }

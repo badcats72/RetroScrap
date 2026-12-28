@@ -1,0 +1,43 @@
+name: Report a problem
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see instead? A screenshot helps a lot.
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which RetroScrap?
+      options: [Windows, Android]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in Settings → Tools (Windows) or Settings → Updates (Android).
+      placeholder: "1.5.0"
+    validations:
+      required: true
+  - type: input
+    id: console
+    attributes:
+      label: Console and system
+      placeholder: "Anbernic RG35XX Plus, Knulli"
+  - type: dropdown
+    id: link
+    attributes:
+      label: How is it connected?
+      options: [Wi-Fi (SSH), Wi-Fi (FTP), SD card in the PC, The app runs on the console itself, Not related to a console]
+  - type: textarea
+    id: log
+    attributes:
+      label: Error log (optional)
+      description: |
+        Settings → Tools → Error log (Windows) or Settings → Updates → Error log (Android). Drag the file here.
+        It can contain the names of your games and the address of your console on your home network. Never post a password.

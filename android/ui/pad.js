@@ -50,6 +50,8 @@ function padFind() {
   if (scope.dialog?.querySelector('.files-list[inert]')) { padShow(null); return null; }   // un dossier se lit : ses lignes arrivent
   if (scope.name === PAD.scope && PAD.el?.isConnected && padUsable(PAD.el) && !(PAD.auto && scope.name === 'intro')) return PAD.el;
   if (scope.name !== PAD.scope) Object.assign(PAD, { scope: scope.name, key: PAD.memory.get(scope.name) ?? '', rect: null });
+  // Une longue liste n'a pas encore toutes ses lignes : il lui faut celle d'où l'on vient.
+  if (!scope.dialog && PAD.key && !gameRows.has(PAD.key) && LIST.games.some((g) => g.path === PAD.key)) showRow(PAD.key);
   const items = padItems(scope);
   if (!items.length) { padShow(null); return null; }
   // Ajout guidé d'une console : l'étape suivante a remplacé celle où l'on était.

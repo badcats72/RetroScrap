@@ -21,14 +21,16 @@ internal static class Program
         // Nouvelle version tout juste téléchargée : elle prend la place de l'ancienne, puis la relance.
         if (Arg(args, "--install-over") is { } target) return Updater.InstallOver(target, Arg(args, "--wait"), Arg(args, "--lang"));
 
-        // Une seule fenêtre à la fois : deux copies se disputeraient les réglages et le cache.
-        using var single = new Mutex(true, serveOnly ? "RetroScrap-serve-" + Arg(args, "--port") : "RetroScrap-single-instance", out var first);
+        // Une seule fenêtre à la fois : deux copies se disputeraient les réglages et le cache (sauf si l'une a ses propres réglages).
+        var apart = Environment.GetEnvironmentVariable("RETROSCRAP_DATA")?.Replace('\\', '/');
+        using var single = new Mutex(true, serveOnly ? "RetroScrap-serve-" + Arg(args, "--port") : "RetroScrap-single-instance" + apart, out var first);
         if (!first)
         {
+            if (ShowOpened()) return 0;
             MessageBox.Show(Tr.T("RetroScrap est déjà ouvert."), "RetroScrap", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 0;
         }
-        Log.Info($"Démarrage de RetroScrap {AppInfo.Version}");
+        Log.Info($"Démarrage de RetroScrap {AppInfo.Version} (Windows {Environment.OSVersion.Version})");
         var token = Arg(args, "--token") ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         var port = int.TryParse(Arg(args, "--port"), out var p) ? p : WebApi.FreePort();
 
@@ -69,6 +71,24 @@ internal static class Program
         return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
     }
 
+    /// <summary>RetroScrap est déjà ouvert : sa fenêtre repasse devant.</summary>
+    private static bool ShowOpened()
+    {
+        foreach (var other in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath)!))
+        {
+            if (other.Id == Environment.ProcessId || other.MainWindowHandle == IntPtr.Zero) continue;
+            if (IsIconic(other.MainWindowHandle)) ShowWindow(other.MainWindowHandle, 9);   // SW_RESTORE
+            return SetForegroundWindow(other.MainWindowHandle);
+        }
+        return false;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
 }
 
 internal sealed class MainWindow : Form
@@ -79,15 +99,20 @@ internal sealed class MainWindow : Form
     {
         _url = url;
         Text = "RetroScrap";
-        Width = 1400;
-        Height = 900;
-        MinimumSize = new Size(1040, 640);
-        StartPosition = FormStartPosition.CenterScreen;
+        WindowPlace.Restore(this);
         BackColor = Color.FromArgb(Look.Background.Red, Look.Background.Green, Look.Background.Blue);
+        FormClosing += (_, _) => WindowPlace.Save(this);
+        Look.Changed += () => { if (IsHandleCreated) BeginInvoke(() => Question.DarkTitle(this)); };
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (ArgumentException) { }
 
         Load += async (_, _) => await ShowApp();
         Updater.CloseWindow = () => BeginInvoke(Close);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Question.DarkTitle(this);
     }
 
 
@@ -120,6 +145,24 @@ internal sealed class MainWindow : Form
         {
             await view.EnsureCoreWebView2Async();
             view.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            view.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
+            view.CoreWebView2.ScriptDialogOpening += (_, e) =>
+            {
+                // La page attend la réponse, mais WebView2 interdit d'ouvrir une fenêtre pendant l'événement lui-même.
+                var pause = e.GetDeferral();
+                BeginInvoke(() =>
+                {
+                    using (pause)
+                    {
+                        var kind = e.Kind;
+                        var answer = kind == CoreWebView2ScriptDialogKind.Beforeunload ? ""
+                            : Question.Ask(this, e.Message, kind == CoreWebView2ScriptDialogKind.Prompt ? e.DefaultText : null, kind != CoreWebView2ScriptDialogKind.Alert);
+                        if (answer is null) return;
+                        if (kind == CoreWebView2ScriptDialogKind.Prompt) e.ResultText = answer;
+                        e.Accept();
+                    }
+                });
+            };
             // Les liens vers l'extérieur (gyan.dev, SteamGridDB…) s'ouvrent dans le navigateur habituel.
             view.CoreWebView2.NewWindowRequested += (_, e) =>
             {

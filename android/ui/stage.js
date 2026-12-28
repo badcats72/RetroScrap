@@ -44,8 +44,8 @@ const systemView = (s) => {
 };
 
 /** L'image en grand. En attendant qu'elle soit lue, sa version réduite, déjà connue de la liste, tient sa place. */
-function bigPicture(small, big) {
-  const node = h('img', { src: small, alt: '', class: 'quick', decoding: 'sync' });
+function bigPicture(small, big, none) {
+  const node = h('img', { src: small, alt: '', class: 'quick', decoding: 'sync', onerror: () => node.replaceWith(h('span', {}, none)) });
   const full = new Image();
   full.src = big;
   full.decode().then(() => { node.src = big; node.className = ''; }, () => { node.className = ''; });
@@ -58,16 +58,16 @@ function gameView({ game, system }) {
   return [
     h('section', { class: 'caption' },
       h('p', { class: 'origin' }, sysIcon(system.id, 'sys'), system.name),
-      game.logo ? h('img', { class: 'game-logo', src: game.logo, alt: '' }) : null,
+      game.logo ? h('img', { class: 'game-logo', src: game.logo, alt: '', onerror: (e) => { e.target.nextElementSibling.className = ''; e.target.remove(); } }) : null,
       h('h1', { class: game.logo ? 'second' : '' }, game.name),
       h('p', {}, game.date),
       h('p', { class: 'text' }, game.text)),
     h('section', { class: 'focus' }, !active.src ? h('span', {}, game.none)
-      : active.video ? h('video', { src: active.src, muted: '', loop: '', autoplay: '', playsinline: '' }) : bigPicture(active.src, game.big)),
+      : active.video ? h('video', { src: active.src, muted: '', loop: '', autoplay: '', playsinline: '' }) : bigPicture(active.src, game.big, game.none)),
     h('section', { class: 'strip' }, ...game.roles.map((role) => h('button', {
       class: (role.id === active.id ? 'on ' : '') + (role.src ? '' : 'missing'), type: 'button',
       onclick: () => channel.postMessage({ type: 'role', id: role.id }),
-    }, h('span', {}, role.src ? (role.video ? '▶' : h('img', { src: role.src, alt: '' })) : '–'), h('b', {}, role.label), role.badge ? h('em', {}, role.badge) : null))),
+    }, h('span', {}, role.src ? (role.video ? '▶' : h('img', { src: role.src, alt: '', onerror: (e) => e.target.replaceWith('–') })) : '–'), h('b', {}, role.label), role.badge ? h('em', {}, role.badge) : null))),
   ];
 }
 

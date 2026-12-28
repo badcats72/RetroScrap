@@ -193,7 +193,7 @@ public abstract class Screen : Activity
         try
         {
             var url = await Task.Run(() => Server.Url);
-            Log.Info($"Serveur prêt en {started.ElapsedMilliseconds} ms");
+            Log.Info($"RetroScrap {AppInfo.Version} (Android {Android.OS.Build.VERSION.Release}, {Android.OS.Build.Model}) : serveur prêt en {started.ElapsedMilliseconds} ms");
 #if DEBUG
             Android.Util.Log.Debug("RetroScrap", $"{url}?t={Server.Token}");   // pour ouvrir la même interface depuis le PC pendant le développement
 #endif

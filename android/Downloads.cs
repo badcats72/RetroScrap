@@ -11,8 +11,8 @@ namespace RetroScrap;
 /// </summary>
 internal static class Downloads
 {
-    // Seules ces deux adresses donnent un fichier à enregistrer.
-    private static readonly string[] Sources = ["/api/files/raw?", "/api/saves/download?"];
+    // Seules ces adresses donnent un fichier à enregistrer.
+    private static readonly string[] Sources = ["/api/files/raw?", "/api/saves/download?", "/api/log/file"];
 
     private static readonly HttpClient Http = new(new SocketsHttpHandler { UseCookies = false, UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
     private static readonly Dictionary<int, Download> All = [];

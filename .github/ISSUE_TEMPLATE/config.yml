@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Common problems and their fixes
+    url: https://github.com/badcats72/RetroScrap#-something-went-wrong
+    about: Most problems (Wi-Fi connection, SmartScreen, pictures not showing…) have a simple fix. Have a look here first.
